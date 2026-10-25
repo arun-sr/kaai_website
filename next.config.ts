@@ -15,7 +15,21 @@ const nextConfig: NextConfig = {
     remotePatterns: [{ protocol: "https", hostname: "*.b-cdn.net" }],
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    // Private and auth pages must never be indexed, even if linked from elsewhere.
+    const noindex = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
+    const privatePaths = [
+      "admin", "dashboard", "my-courses", "learn", "account", "orders", "checkout",
+      "login", "register", "verify-email", "verified", "forgot-password", "reset-password",
+    ];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      ...privatePaths.flatMap((p) => [
+        { source: `/${p}`, headers: noindex },
+        { source: `/${p}/:path*`, headers: noindex },
+      ]),
+      // Auth responses and session data should never be cached by shared caches.
+      { source: "/api/:path*", headers: [...noindex, { key: "Cache-Control", value: "no-store" }] },
+    ];
   },
 };
 

@@ -1268,6 +1268,109 @@ a {
 }
 
 /* ===================================
+   AUTH & ACCOUNT FORMS
+   =================================== */
+
+.auth-wrap {
+  padding-top: 48px;
+  padding-bottom: 64px;
+  display: flex;
+  justify-content: center;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 460px;
+  background: rgba(10, 51, 82, 0.92);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  padding: 32px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+}
+
+.auth-card h1 {
+  font-size: 28px;
+  margin-bottom: 8px;
+}
+
+.auth-card > .muted {
+  margin-bottom: 16px;
+}
+
+.auth-form {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.field-hint {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.field-error {
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.form-message {
+  border-radius: var(--radius-small);
+  padding: 12px 14px;
+  font-size: 14px;
+  margin: 12px 0;
+}
+
+.form-message.error {
+  border: 1px solid rgba(255, 138, 128, 0.5);
+  background: rgba(255, 138, 128, 0.1);
+}
+
+.form-message.success {
+  border: 1px solid rgba(126, 217, 87, 0.5);
+  background: rgba(126, 217, 87, 0.1);
+}
+
+.form-aside {
+  font-size: 14px;
+  margin-top: -6px;
+}
+
+.auth-switch {
+  margin-top: 24px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 15px;
+}
+
+.btn:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 24px;
+  align-items: start;
+  padding-bottom: 64px;
+}
+
+.account-grid h2 {
+  font-size: 20px;
+}
+
+.stat {
+  font-size: 36px;
+  font-weight: 800;
+  color: var(--text-primary) !important;
+}
+
+/* ===================================
    RESPONSIVE
    =================================== */
 
@@ -1301,13 +1404,20 @@ a {
   }
 }
 
-@media (max-width: 900px) {
+/* The nav grows after sign-in, so switch to the menu button earlier. */
+@media (max-width: 1180px) {
   .main-nav {
     display: none;
   }
 
   .mobile-nav {
     display: block;
+  }
+}
+
+@media (max-width: 900px) {
+  .account-grid {
+    grid-template-columns: 1fr;
   }
 
   .hero-inner {

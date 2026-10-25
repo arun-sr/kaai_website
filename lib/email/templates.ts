@@ -1,0 +1,117 @@
+import { site } from "@/lib/site";
+
+/**
+ * Transactional email templates. Each one renders a subject, plain text and HTML.
+ * Payload values are escaped before going into HTML. Emails never contain passwords
+ * or payment details (PRD §17).
+ */
+
+export interface RenderedEmail {
+  subject: string;
+  text: string;
+  html: string;
+}
+
+interface Templates {
+  verify_email: { name: string; url: string };
+  reset_password: { name: string; url: string };
+  password_changed: { name: string; supportEmail?: string };
+  existing_account_signup: { name: string; loginUrl: string; resetUrl: string };
+}
+
+export type TemplateName = keyof Templates;
+export type TemplatePayload<T extends TemplateName> = Templates[T];
+
+/** Payload keys that hold one-time links; they are removed from the outbox once the email is sent. */
+export const SENSITIVE_KEYS: Record<TemplateName, readonly string[]> = {
+  verify_email: ["url"],
+  reset_password: ["url"],
+  password_changed: [],
+  existing_account_signup: [],
+};
+
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function layout(heading: string, paragraphs: string[], button?: { label: string; url: string }): string {
+  const body = paragraphs.map((p) => `<p style="margin:0 0 16px;line-height:1.6">${p}</p>`).join("");
+  const cta = button
+    ? `<p style="margin:24px 0"><a href="${escapeHtml(button.url)}" style="background:#4dd5e8;color:#0d4573;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block">${escapeHtml(button.label)}</a></p>
+       <p style="margin:0 0 16px;font-size:13px;color:#555">If the button doesn't work, copy this link into your browser:<br><span style="word-break:break-all">${escapeHtml(button.url)}</span></p>`
+    : "";
+  return `<!doctype html><html><body style="margin:0;background:#f4f7fa;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1a2b3c">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" style="max-width:560px;background:#ffffff;border-radius:12px;padding:32px" cellpadding="0" cellspacing="0"><tr><td>
+<p style="margin:0 0 24px;font-weight:800;color:#0d4573">${escapeHtml(site.name)} (${site.shortName})</p>
+<h1 style="margin:0 0 16px;font-size:22px;color:#0d4573">${escapeHtml(heading)}</h1>
+${body}${cta}
+<p style="margin:24px 0 0;font-size:13px;color:#555">${escapeHtml(site.name)} · ${escapeHtml(site.address.display)} · ${escapeHtml(site.email)}</p>
+</td></tr></table></td></tr></table></body></html>`;
+}
+
+const footerText = `\n\n— ${site.name} (${site.shortName})\n${site.address.display}\n${site.email}`;
+
+export function renderEmail<T extends TemplateName>(template: T, payload: TemplatePayload<T>): RenderedEmail {
+  switch (template) {
+    case "verify_email": {
+      const p = payload as Templates["verify_email"];
+      return {
+        subject: "Verify your email for KAAI",
+        text: `Hi ${p.name},\n\nPlease confirm your email address to finish creating your KAAI account:\n${p.url}\n\nThis link expires in 1 hour. If you didn't create an account, you can ignore this email.${footerText}`,
+        html: layout(
+          "Verify your email",
+          [`Hi ${escapeHtml(p.name)},`, "Please confirm your email address to finish creating your KAAI account. This link expires in 1 hour.", "If you didn't create an account, you can ignore this email."],
+          { label: "Verify email", url: p.url },
+        ),
+      };
+    }
+    case "reset_password": {
+      const p = payload as Templates["reset_password"];
+      return {
+        subject: "Reset your KAAI password",
+        text: `Hi ${p.name},\n\nWe received a request to reset your password. Choose a new one here:\n${p.url}\n\nThis link expires in 1 hour. If you didn't ask for this, you can ignore this email — your password won't change.${footerText}`,
+        html: layout(
+          "Reset your password",
+          [`Hi ${escapeHtml(p.name)},`, "We received a request to reset your password. This link expires in 1 hour.", "If you didn't ask for this, you can ignore this email — your password won't change."],
+          { label: "Choose a new password", url: p.url },
+        ),
+      };
+    }
+    case "password_changed": {
+      const p = payload as Templates["password_changed"];
+      const support = p.supportEmail ?? site.email;
+      return {
+        subject: "Your KAAI password was changed",
+        text: `Hi ${p.name},\n\nThe password for your KAAI account was just changed. If this was you, there's nothing else to do.\n\nIf you didn't change it, reset your password straight away and contact us at ${support}.${footerText}`,
+        html: layout("Your password was changed", [
+          `Hi ${escapeHtml(p.name)},`,
+          "The password for your KAAI account was just changed. If this was you, there's nothing else to do.",
+          `If you didn't change it, reset your password straight away and contact us at ${escapeHtml(support)}.`,
+        ]),
+      };
+    }
+    case "existing_account_signup": {
+      const p = payload as Templates["existing_account_signup"];
+      return {
+        subject: "You already have a KAAI account",
+        text: `Hi ${p.name},\n\nSomeone tried to create a new KAAI account with this email address. You already have an account, so nothing was changed.\n\nSign in: ${p.loginUrl}\nForgot your password? ${p.resetUrl}\n\nIf this wasn't you, you can ignore this email.${footerText}`,
+        html: layout(
+          "You already have an account",
+          [
+            `Hi ${escapeHtml(p.name)},`,
+            "Someone tried to create a new KAAI account with this email address. You already have an account, so nothing was changed.",
+            `Forgot your password? <a href="${escapeHtml(p.resetUrl)}">Reset it here</a>. If this wasn't you, you can ignore this email.`,
+          ],
+          { label: "Sign in", url: p.loginUrl },
+        ),
+      };
+    }
+  }
+  throw new Error(`Unknown email template: ${String(template)}`);
+}

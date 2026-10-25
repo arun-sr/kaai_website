@@ -1,9 +1,12 @@
 import Image from "next/image";
 import Link from "next/link";
+import { getCurrentUser, isAdminRole } from "@/lib/auth/session";
 import { site } from "@/lib/site";
 import { NavLinks } from "./NavLinks";
 
-export function SiteHeader() {
+export async function SiteHeader() {
+  const user = await getCurrentUser();
+  const account = user ? { name: user.name, isAdmin: isAdminRole(user.role) } : null;
   return (
     <header className="site-header">
       <div className="container header-inner">
@@ -19,7 +22,7 @@ export function SiteHeader() {
             <span className="tagline">{site.tagline}</span>
           </span>
         </Link>
-        <NavLinks />
+        <NavLinks account={account} />
       </div>
     </header>
   );

@@ -16,7 +16,12 @@ function isCurrent(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function NavLinks() {
+interface Props {
+  /** Signed-in viewer, or null. Only display data — every protected page checks access on the server. */
+  account: { name: string; isAdmin: boolean } | null;
+}
+
+export function NavLinks({ account }: Props) {
   const pathname = usePathname();
   const menuRef = useRef<HTMLDetailsElement>(null);
 
@@ -25,7 +30,15 @@ export function NavLinks() {
     if (menuRef.current) menuRef.current.open = false;
   }, [pathname]);
 
-  const links = NAV_ITEMS.map((item) => (
+  const items: { href: string; label: string }[] = [...NAV_ITEMS];
+  if (account) {
+    items.push({ href: "/dashboard", label: "My Learning" }, { href: "/account", label: "Account" });
+    if (account.isAdmin) items.push({ href: "/admin", label: "Admin" });
+  } else {
+    items.push({ href: "/login", label: "Login" });
+  }
+
+  const links = items.map((item) => (
     <Link key={item.href} href={item.href} aria-current={isCurrent(pathname, item.href) ? "page" : undefined}>
       {item.label}
     </Link>

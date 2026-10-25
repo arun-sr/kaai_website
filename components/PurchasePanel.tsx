@@ -10,7 +10,7 @@ import { Price } from "./Price";
 interface Props {
   course: CourseDetail;
   price: PriceDisplay;
-  /** "owner" once the viewer holds an active enrollment (wired up with auth in Phase 4). */
+  /** "owner" when the viewer already holds an active enrollment for this course. */
   ownership: "none" | "owner";
   paymentsEnabled: boolean;
 }
@@ -29,9 +29,13 @@ export function PurchasePanel({ course, price, ownership, paymentsEnabled }: Pro
         </div>
 
         {ownership === "owner" ? (
-          <Link className="btn primary large block" href={`/learn/${course.slug}`}>
-            Continue learning
-          </Link>
+          <>
+            {/* The course player arrives in Phase 6; until then owners go to My Learning. */}
+            <Link className="btn primary large block" href="/dashboard">
+              Go to My Learning
+            </Link>
+            <p className="purchase-note">You own this course.</p>
+          </>
         ) : paymentsEnabled ? (
           <Link className="btn primary large block" href={`/checkout/${course.slug}`}>
             Buy now

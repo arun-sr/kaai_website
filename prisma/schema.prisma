@@ -532,3 +532,12 @@ model Sequence {
   name  String @id
   value Int    @default(0)
 }
+
+/// Fixed-window rate-limit counters for sign-in, sign-up and recovery forms.
+/// Keyed by action plus IP or email, e.g. "sign-in:ip:203.0.113.7".
+model RateLimitBucket {
+  key         String   @id
+  count       Int
+  windowStart DateTime
+  @@index([windowStart])
+}

@@ -4,8 +4,10 @@ import { notFound } from "next/navigation";
 import { CourseCard } from "@/components/CourseCard";
 import { JsonLd } from "@/components/JsonLd";
 import { PurchasePanel } from "@/components/PurchasePanel";
+import { getCurrentUser } from "@/lib/auth/session";
 import { LEVEL_LABELS } from "@/lib/catalog/params";
 import { getPublicCourse, getRelatedCourses, type CourseDetail } from "@/lib/catalog/queries";
+import { getEnrollment } from "@/lib/enrollment/queries";
 import { DEFAULT_ACCESS_TERMS, DEFAULT_UPDATE_POLICY, NO_CERTIFICATE, REFUND_SUMMARY } from "@/lib/course-terms";
 import { formatDuration } from "@/lib/format";
 import { paymentsEnabled } from "@/lib/payments/config";
@@ -85,7 +87,12 @@ export default async function CoursePage({ params }: { params: Params }) {
   if (!course) notFound();
 
   const price = priceDisplay(course.pricePaise);
-  const related = await getRelatedCourses(course);
+  const user = await getCurrentUser();
+  const [related, enrollment] = await Promise.all([
+    getRelatedCourses(course),
+    user ? getEnrollment(user.id, course.id) : Promise.resolve(null),
+  ]);
+  const ownership = enrollment?.status === "ACTIVE" ? "owner" : "none";
   const totalDuration = formatDuration(course.totalDurationSec);
 
   return (
@@ -294,7 +301,7 @@ export default async function CoursePage({ params }: { params: Params }) {
             )}
           </div>
 
-          <PurchasePanel course={course} price={price} ownership="none" paymentsEnabled={paymentsEnabled()} />
+          <PurchasePanel course={course} price={price} ownership={ownership} paymentsEnabled={paymentsEnabled()} />
         </div>
 
         {related.length > 0 && (

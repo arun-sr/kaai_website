@@ -14,7 +14,8 @@ Course commerce and learning platform for the Kerala Academy for Artificial Inte
 | 1 Audit | ✅ Done |
 | 2 Foundation & database | ✅ Done |
 | 3 Public site (home, catalog, course pages, programs, about, contact, SEO) | ✅ Done |
-| 4 Auth, 5 Razorpay, 6 Learning portal, 7 Admin, 8 Email & policies, 9 QA & launch | Not started |
+| 4 Student accounts (register, verify email, sign in, reset password, account, protected routes) | ✅ Done |
+| 5 Razorpay, 6 Learning portal, 7 Admin, 8 Email & policies, 9 QA & launch | Not started |
 
 ## Requirements
 
@@ -49,6 +50,12 @@ Integration tests need a separate database, set in `TEST_DATABASE_URL` (already 
 | `npm run db:status` | Show migration status |
 | `npm run db:seed` | Seed development data (refuses to run in production) |
 | `npm run admin:create -- --email <address>` | Promote a registered, verified user to admin |
+
+## Accounts and email in development
+
+- Register at `/register`. With no `RESEND_API_KEY`, the dev server prints the verification email, including its link, to the terminal. Open the link to verify.
+- Password-reset emails work the same way.
+- To make yourself an admin, register and verify, then run `npm run admin:create -- --email you@example.com`. The change applies on your next page load.
 
 ## Database changes
 

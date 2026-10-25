@@ -12,7 +12,7 @@ import { PAGE_SIZE, type CatalogParams } from "./params";
 const PUBLISHED = { status: "PUBLISHED" } as const satisfies Prisma.CourseWhereInput;
 const PUBLISHED_LESSONS = { where: { status: "PUBLISHED" }, orderBy: { sortOrder: "asc" } } as const;
 
-const cardSelect = {
+export const cardSelect = {
   id: true,
   slug: true,
   title: true,
@@ -54,7 +54,7 @@ export interface CourseCard {
 
 const NEW_DAYS = 30;
 
-function toCard(row: CardRow): CourseCard {
+export function toCard(row: CardRow): CourseCard {
   const lessons = row.modules.flatMap((m) => m.lessons);
   const totalSec = lessons.reduce((s, l) => s + (l.durationSec ?? 0), 0);
   return {
