@@ -34,3 +34,12 @@ build/
 # Node modules (if npm is used later)
 node_modules/
 
+
+# Next.js / Prisma
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+generated/
+coverage/
+!.env.example

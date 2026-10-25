@@ -1,0 +1,534 @@
+// KAAI course platform schema. See docs/Architecture_Audit_and_Build_Plan.md §5.
+// Conventions: money is integer paise (Int), timestamps are UTC, nothing that
+// historical orders or entitlements depend on is hard-deleted.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Identity ─────────────────────────
+// User/Session/Account/Verification follow Better Auth's core schema (Phase 4).
+
+enum Role {
+  STUDENT
+  ADMIN
+  SUPER_ADMIN
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String
+  /// Always stored lower-cased; enforced in application code.
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  phone         String?
+  role          Role      @default(STUDENT)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  /// Soft delete for privacy requests; financial records stay intact.
+  deletedAt     DateTime?
+
+  sessions       Session[]
+  accounts       Account[]
+  orders         Order[]
+  enrollments    Enrollment[]       @relation("EnrollmentStudent")
+  revokedEnrollments Enrollment[]   @relation("EnrollmentRevokedBy")
+  grantedEnrollments Enrollment[]   @relation("EnrollmentGrantedBy")
+  lessonProgress LessonProgress[]
+  courseProgress CourseProgress[]
+  auditLogs      AuditLog[]
+  emails         EmailOutbox[]
+
+  @@index([role])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  /// Password hash (managed by Better Auth). Never a plaintext password.
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+// ───────────────────────── Catalog ─────────────────────────
+
+enum CourseLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  ALL_LEVELS
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  /// Hidden from the catalog and not purchasable; existing owners keep access.
+  UNPUBLISHED
+  /// Retired; existing owners keep access. Replaces deletion.
+  ARCHIVED
+}
+
+enum LessonStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  sortOrder Int      @default(0)
+  courses   Course[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Instructor {
+  id        String   @id @default(cuid())
+  name      String
+  bio       String?
+  photoUrl  String?
+  /// Only qualifications KAAI has verified (PRD §2.10).
+  credentials String?
+  courses   Course[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Course {
+  id               String       @id @default(cuid())
+  slug             String       @unique
+  title            String
+  subtitle         String?
+  description      String
+  thumbnailUrl     String?
+  categoryId       String?
+  category         Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  instructorId     String?
+  instructor       Instructor?  @relation(fields: [instructorId], references: [id], onDelete: SetNull)
+  level            CourseLevel  @default(BEGINNER)
+  targetAudience   String?
+  prerequisites    String[]
+  outcomes         String[]
+  skills           String[]
+  /// Current server-controlled price in paise. Orders snapshot it at checkout.
+  pricePaise       Int
+  /// Optional "was" price for a genuine discount; must be > pricePaise.
+  compareAtPaise   Int?
+  currency         String       @default("INR")
+  status           CourseStatus @default(DRAFT)
+  publishedAt      DateTime?
+  accessTerms      String?
+  updatePolicy     String?
+  /// Null means no certificate is offered (D6 default).
+  certificateInfo  String?
+  /// [{ question, answer }]
+  faqs             Json         @default("[]")
+  seoTitle         String?
+  seoDescription   String?
+  estimatedMinutes Int?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  modules        Module[]
+  resources      Resource[]
+  orderItems     OrderItem[]
+  enrollments    Enrollment[]
+  courseProgress CourseProgress[]
+
+  @@index([status, publishedAt])
+  @@index([categoryId])
+}
+
+model Module {
+  id          String   @id @default(cuid())
+  courseId    String
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  title       String
+  description String?
+  sortOrder   Int
+  lessons     Lesson[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([courseId, sortOrder])
+}
+
+model Lesson {
+  id           String       @id @default(cuid())
+  moduleId     String
+  module       Module       @relation(fields: [moduleId], references: [id], onDelete: Restrict)
+  title        String
+  description  String?
+  notes        String?
+  sortOrder    Int
+  isPreview    Boolean      @default(false)
+  status       LessonStatus @default(DRAFT)
+  videoAssetId String?
+  videoAsset   VideoAsset?  @relation(fields: [videoAssetId], references: [id], onDelete: SetNull)
+  durationSec  Int?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  resources Resource[]
+  progress  LessonProgress[]
+  lastIn    CourseProgress[]
+
+  @@index([moduleId, sortOrder])
+}
+
+enum VideoStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+model VideoAsset {
+  id                String      @id @default(cuid())
+  provider          String      @default("bunny")
+  providerVideoId   String
+  status            VideoStatus @default(PROCESSING)
+  durationSec       Int?
+  captionsAvailable Boolean     @default(false)
+  lessons           Lesson[]
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  @@unique([provider, providerVideoId])
+}
+
+model Resource {
+  id         String   @id @default(cuid())
+  /// Attached either to a lesson or to the course as a whole.
+  lessonId   String?
+  lesson     Lesson?  @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  courseId   String?
+  course     Course?  @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  title      String
+  /// Key in the private storage zone; never a public URL.
+  storageKey String
+  sizeBytes  Int?
+  mimeType   String?
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([lessonId])
+  @@index([courseId])
+}
+
+// ───────────────────────── Commerce ─────────────────────────
+
+enum OrderStatus {
+  CREATED
+  ATTEMPTED
+  PAID
+  FAILED
+  EXPIRED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  DISPUTED
+}
+
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+model Order {
+  id             String      @id @default(cuid())
+  /// Human-facing reference, e.g. KAAI-2026-000123. Also sent as Razorpay `receipt`.
+  publicRef      String      @unique
+  userId         String
+  user           User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  status         OrderStatus @default(CREATED)
+  subtotalPaise  Int
+  discountPaise  Int         @default(0)
+  taxPaise       Int         @default(0)
+  totalPaise     Int
+  currency       String      @default("INR")
+  /// Tax mode and rate in force when the order was created.
+  taxMode        String      @default("none")
+  taxRateBps     Int         @default(0)
+  gateway        String      @default("razorpay")
+  gatewayOrderId String?     @unique
+  expiresAt      DateTime
+  paidAt         DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  items        OrderItem[]
+  transactions PaymentTransaction[]
+  refunds      RefundRecord[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model OrderItem {
+  id             String   @id @default(cuid())
+  orderId        String
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  courseId       String
+  course         Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  /// Snapshots preserved for history even if the course is later edited.
+  titleSnapshot  String
+  unitPricePaise Int
+  /// { accessTerms, updatePolicy, refundPolicyVersion, certificateInfo }
+  termsSnapshot  Json
+  createdAt      DateTime @default(now())
+
+  enrollment Enrollment?
+
+  @@unique([orderId, courseId])
+  @@index([courseId])
+}
+
+model PaymentTransaction {
+  id               String        @id @default(cuid())
+  orderId          String
+  order            Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  gatewayPaymentId String        @unique
+  status           PaymentStatus
+  amountPaise      Int
+  /// Gateway fee and the GST on that fee, when Razorpay reports them.
+  feePaise         Int?
+  taxOnFeePaise    Int?
+  method           String?
+  /// Non-sensitive summary only. Card numbers, CVV, UPI PINs are never stored.
+  summary          Json          @default("{}")
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([orderId])
+}
+
+enum WebhookStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+model WebhookEvent {
+  id          String        @id @default(cuid())
+  gateway     String
+  /// Provider's event id (Razorpay `x-razorpay-event-id`) — the idempotency key.
+  eventId     String
+  eventType   String
+  payloadHash String
+  payload     Json
+  status      WebhookStatus @default(RECEIVED)
+  attempts    Int           @default(0)
+  error       String?
+  receivedAt  DateTime      @default(now())
+  processedAt DateTime?
+
+  @@unique([gateway, eventId])
+  @@index([status, receivedAt])
+}
+
+enum RefundKind {
+  REQUEST
+  CONFIRMED
+}
+
+enum RefundStatus {
+  OPEN
+  APPROVED
+  REJECTED
+  PROCESSED
+  FAILED
+}
+
+enum AccessAction {
+  NONE
+  REVOKE
+}
+
+model RefundRecord {
+  id              String       @id @default(cuid())
+  orderId         String
+  order           Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  kind            RefundKind
+  status          RefundStatus @default(OPEN)
+  gatewayRefundId String?      @unique
+  amountPaise     Int
+  reason          String?
+  accessAction    AccessAction @default(NONE)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([orderId])
+}
+
+// ───────────────────────── Entitlements & progress ─────────────────────────
+
+enum EnrollmentSource {
+  PURCHASE
+  COMPLIMENTARY
+  ADMIN_RESTORE
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  REVOKED
+}
+
+/// Ownership of a course. References the course, never a list of lessons,
+/// so lessons published later are included automatically (PRD §13).
+model Enrollment {
+  id           String           @id @default(cuid())
+  userId       String
+  user         User             @relation("EnrollmentStudent", fields: [userId], references: [id], onDelete: Restrict)
+  courseId     String
+  course       Course           @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  source       EnrollmentSource
+  /// Required when source = PURCHASE (checked in application code).
+  orderItemId  String?          @unique
+  orderItem    OrderItem?       @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  status       EnrollmentStatus @default(ACTIVE)
+  grantedAt    DateTime         @default(now())
+  grantedById  String?
+  grantedBy    User?            @relation("EnrollmentGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+  note         String?
+  revokedAt    DateTime?
+  revokedById  String?
+  revokedBy    User?            @relation("EnrollmentRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+  revokeReason String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([userId, courseId])
+  @@index([courseId, status])
+}
+
+model LessonProgress {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonId     String
+  lesson       Lesson    @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  positionSec  Int       @default(0)
+  completedAt  DateTime?
+  lastViewedAt DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([userId, lessonId])
+}
+
+model CourseProgress {
+  id             String    @id @default(cuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId       String
+  course         Course    @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  lastLessonId   String?
+  lastLesson     Lesson?   @relation(fields: [lastLessonId], references: [id], onDelete: SetNull)
+  lastAccessedAt DateTime  @default(now())
+  completedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([userId, courseId])
+}
+
+// ───────────────────────── Operations ─────────────────────────
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  /// Null for system actions (webhooks, reconciliation).
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String
+  before     Json?
+  after      Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model EmailOutbox {
+  id            String      @id @default(cuid())
+  toUserId      String?
+  toUser        User?       @relation(fields: [toUserId], references: [id], onDelete: SetNull)
+  toEmail       String
+  template      String
+  payload       Json
+  /// Prevents the same email (e.g. a receipt) being queued twice.
+  dedupeKey     String?     @unique
+  status        EmailStatus @default(PENDING)
+  attempts      Int         @default(0)
+  nextAttemptAt DateTime    @default(now())
+  lastError     String?
+  sentAt        DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([status, nextAttemptAt])
+}
+
+/// Monotonic counter for human-readable order references.
+model Sequence {
+  name  String @id
+  value Int    @default(0)
+}

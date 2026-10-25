@@ -1,263 +1,66 @@
-# Kerala Academy for Artificial Intelligence (KAAI) - Website
+# KAAI Course Platform
 
-![KAAI Logo](assets/kaai_logo.png)
+Course commerce and learning platform for the Kerala Academy for Artificial Intelligence (KAAI). Built with Next.js, TypeScript, PostgreSQL and Prisma.
 
-Modern, responsive landing page for Kerala Academy for Artificial Intelligence (KAAI). Built with clean HTML5, CSS3, and vanilla JavaScript for optimal performance and SEO.
+- Requirements: `../docs/Product_Requirement_Doc_v2.txt`
+- Architecture, decisions and phase plan: `../docs/Architecture_Audit_and_Build_Plan.md`
 
-## 🌟 Features
+> **The live site is still the static page in [`legacy/`](legacy/).** GitHub Pages deploys that folder (see `.github/workflows/deploy-github-pages.yml`) until the new app is ready to take over the domain. See [`legacy/README.md`](legacy/README.md).
 
-### Design & UX
-- ✨ **Modern UI**: Glassmorphism, gradients, and smooth animations
-- 🎨 **Brand Colors**: Official KAAI color scheme (deep blue, cyan, green)
-- 📱 **Fully Responsive**: Mobile-first design that works on all devices
-- ⚡ **Smooth Animations**: Scroll-triggered reveals and micro-interactions
-- 🎯 **Accessibility**: WCAG 2.1 compliant with ARIA labels and keyboard navigation
+## Status
 
-### Sections
-- **Hero**: Eye-catching introduction with clear CTAs
-- **Stats**: Impressive numbers showcasing impact
-- **Programs**: Detailed program offerings (AI@School, Training, Internship, etc.)
-- **Why KAAI**: 6 compelling reasons to choose KAAI
-- **Testimonials**: Real student success stories
-- **Contact**: Multiple ways to connect (phone, email, WhatsApp, social media)
+| Phase | State |
+|---|---|
+| 1 Audit | ✅ Done |
+| 2 Foundation & database | ✅ Done |
+| 3 Public site, 4 Auth, 5 Razorpay, 6 Learning portal, 7 Admin, 8 Email & policies, 9 QA & launch | Not started |
 
-### Technical
-- 🚀 **SEO Optimized**: Meta tags, Open Graph, Twitter Cards, Schema.org
-- 📊 **Analytics Ready**: Event tracking placeholders for Google Analytics
-- ⚡ **Performance**: Lazy loading images, optimized CSS, minimal JS
-- 🔍 **Search Engine Ready**: sitemap.xml, robots.txt, proper semantic HTML
-- ♿ **Accessible**: Skip links, proper heading structure, alt text
+## Requirements
 
-## 📁 Project Structure
+- Node.js 22.12 or later
+- Docker (for local PostgreSQL)
 
-```
-kaai-website/
-├── assets/                 # Images and media files
-│   ├── kaai_logo.png      # Main logo (also used as favicon)
-│   ├── kaai_logo.jpg      # Logo alternate format
-│   ├── logo.svg           # SVG logo for header
-│   ├── kaai_whatsapp_qr.png  # WhatsApp QR code
-│   └── qr.png             # Legacy QR code
-├── css/
-│   └── styles.css         # Main stylesheet with modern CSS
-├── js/
-│   └── main.js            # JavaScript for animations & interactivity
-├── index.html             # Main HTML file
-├── sitemap.xml            # Search engine sitemap
-├── robots.txt             # Crawler instructions
-├── CNAME                  # Custom domain configuration
-├── CHANGELOG.md           # Version history and updates
-├── .gitignore             # Git ignore rules
-└── Readme.md              # This file
+## Local setup
+
+```bash
+cp .env.example .env        # local defaults work as-is for development
+npm install                 # also generates the Prisma client
+npm run db:up               # starts Postgres on localhost:5433
+npm run db:migrate          # applies migrations
+npm run db:seed             # adds one DRAFT demo course
+npm run dev                 # http://localhost:3000
 ```
 
-## 🚀 Quick Start
+Check that the app can reach the database at `http://localhost:3000/api/health`.
 
-### Local Development
+Integration tests need a separate database, set in `TEST_DATABASE_URL` (already in `.env.example`). The test run creates it, migrates it and **empties every table in it**.
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/yourusername/kaai-website.git
-   cd kaai-website
-   ```
+## Scripts
 
-2. **Open in browser**
-   - Simply open `index.html` in your browser
-   - Or use a local server:
-   ```bash
-   # Python 3
-   python -m http.server 8000
-   
-   # Node.js (with http-server)
-   npx http-server
-   ```
+| Command | What it does |
+|---|---|
+| `npm run dev` / `build` / `start` | Next.js dev server, production build, production server |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | TypeScript, no output |
+| `npm test` | Unit tests and integration tests (needs Postgres running) |
+| `npm run db:migrate` | Create or apply migrations in development |
+| `npm run db:deploy` | Apply migrations in production (never creates new ones) |
+| `npm run db:status` | Show migration status |
+| `npm run db:seed` | Seed development data (refuses to run in production) |
+| `npm run admin:create -- --email <address>` | Promote a registered, verified user to admin |
 
-3. **View the site**
-   - Navigate to `http://localhost:8000`
+## Database changes
 
-### Making Changes
+1. Edit `prisma/schema.prisma`.
+2. Run `npm run db:migrate -- --name <short_description>`.
+3. Commit the new folder in `prisma/migrations/`.
 
-1. **Update Colors**: Edit CSS variables in `css/styles.css`
-   ```css
-   :root {
-     --accent-cyan: #4dd5e8;
-     --accent-green: #7ed957;
-     /* ... more variables */
-   }
-   ```
+Rules Prisma can't express (CHECK constraints, the case-insensitive email index) live in hand-written migrations, like `prisma/migrations/*_integrity_checks`. CI fails if the schema and migrations drift apart.
 
-2. **Update Content**: Edit text in `index.html`
+## Conventions
 
-3. **Update Images**: Replace files in `assets/` folder
-
-4. **Update Contact Info**: Update in `index.html` contact section
-
-## 🌐 Deployment
-
-### GitHub Pages
-
-1. **Push to GitHub**
-   ```bash
-   git add .
-   git commit -m "Update website"
-   git push origin main
-   ```
-
-2. **Enable GitHub Pages**
-   - Go to repository Settings
-   - Navigate to Pages section
-   - Select `main` branch
-   - Save
-
-3. **Custom Domain** (Optional)
-   - Add your domain in GitHub Pages settings
-   - CNAME file is already configured with `www.keralaaiacademy.com`
-
-### Azure Static Web Apps
-
-1. **Create Azure Static Web App**
-   - Go to Azure Portal
-   - Create new Static Web App
-   - Connect to GitHub repository
-
-2. **Configure Build**
-   - App location: `/`
-   - Output location: leave empty (static site)
-
-3. **Deploy**
-   - Azure will automatically deploy on push to main branch
-
-### Netlify (Alternative)
-
-1. **Connect Repository**
-   - Log in to Netlify
-   - Click "New site from Git"
-   - Connect your GitHub repository
-
-2. **Deploy**
-   - Build command: leave empty
-   - Publish directory: `/`
-   - Click "Deploy site"
-
-## 🎨 Customization
-
-### Colors
-
-The color scheme is defined using CSS variables. Update these in `css/styles.css`:
-
-```css
-:root {
-  --bg-primary: #0d4573;           /* Main background */
-  --accent-cyan: #4dd5e8;          /* Cyan accent */
-  --accent-green: #7ed957;         /* Green accent */
-  --text-primary: #ffffff;         /* Primary text */
-  --text-muted: #b8e3f5;          /* Secondary text */
-}
-```
-
-### Fonts
-
-The site uses Inter font with system fallbacks. To change fonts:
-
-1. Add Google Fonts link in `<head>`:
-   ```html
-   <link href="https://fonts.googleapis.com/css2?family=YourFont:wght@400;600;700&display=swap" rel="stylesheet">
-   ```
-
-2. Update CSS variable:
-   ```css
-   :root {
-     font-family: 'YourFont', system-ui, sans-serif;
-   }
-   ```
-
-### Adding Sections
-
-To add a new section, follow this pattern in `index.html`:
-
-```html
-<section class="section your-section reveal" aria-labelledby="your-heading">
-  <div class="container">
-    <h3 id="your-heading">Your Section Title</h3>
-    <!-- Your content here -->
-  </div>
-</section>
-```
-
-The `reveal` class will add scroll animation automatically.
-
-## 📞 Contact Information
-
-- **Address**: KAAI, Trivandrum-08, Kerala, India
-- **Phone**: +91 8943438494, +91 9995140889
-- **Email**: info@keralaaiacademy.com
-- **Website**: www.keralaaiacademy.com
-- **Instagram**: [@kaai.tvm](https://instagram.com/kaai.tvm)
-- **YouTube**: [@KaaiAcademy](https://youtube.com/@KaaiAcademy) | [@AiAcademyKerala](https://youtube.com/@AiAcademyKerala)
-
-## 📈 Analytics Setup (Optional)
-
-To add Google Analytics:
-
-1. Get your GA4 Measurement ID
-2. Add this before closing `</head>` in `index.html`:
-
-```html
-<!-- Google tag (gtag.js) -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-  gtag('config', 'G-XXXXXXXXXX');
-</script>
-```
-
-3. Uncomment tracking code in `js/main.js`
-
-## 🔒 Security
-
-- All external links use `rel="noopener noreferrer"`
-- No inline scripts (except Schema.org JSON-LD)
-- Content Security Policy ready
-- No sensitive data in code
-
-## 📱 Browser Support
-
-- ✅ Chrome (latest)
-- ✅ Firefox (latest)
-- ✅ Safari (latest)
-- ✅ Edge (latest)
-- ✅ Mobile browsers (iOS Safari, Chrome Mobile)
-
-## 🐛 Known Issues
-
-None currently! 🎉
-
-## 📝 Changelog
-
-See [CHANGELOG.md](CHANGELOG.md) for version history and updates.
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Test thoroughly
-5. Submit a pull request
-
-## 📄 License
-
-© 2024 Kerala Academy for Artificial Intelligence (KAAI). All rights reserved.
-
-## 🙏 Acknowledgments
-
-- Design inspired by modern AI company websites
-- Color scheme based on official KAAI branding materials
-- Built with best practices from web.dev and MDN
-
----
-
-**Built with ❤️ for Kerala's AI Future**
-
-For questions or support, contact us at info@keralaaiacademy.com
+- **Money** is integer paise everywhere. Format it for display with `formatInr()` from `lib/money.ts`.
+- **Prices** are always loaded on the server. The browser never sends an amount.
+- **Access** to lessons is decided only by `canAccessLesson()` in `lib/enrollment/access.ts`.
+- **Nothing that orders or enrollments refer to is hard-deleted.** Courses are archived instead, and the database enforces this.
+- **Secrets** live only in `.env`, which is git-ignored. `.env.example` lists every variable with no secret values.

@@ -1,0 +1,57 @@
+/* Brand tokens carried over from legacy/css/styles.css. Full homepage port is Phase 3. */
+:root {
+  --bg-primary: #0d4573;
+  --bg-gradient-start: #1b5e8f;
+  --bg-gradient-end: #0d3d5e;
+  --accent-cyan: #4dd5e8;
+  --accent-green: #7ed957;
+  --accent-yellow: #ffd700;
+  --card-bg: rgba(255, 255, 255, 0.05);
+  --card-hover: rgba(255, 255, 255, 0.08);
+  --text-primary: #ffffff;
+  --text-muted: #b8e3f5;
+  --border-color: rgba(255, 255, 255, 0.1);
+
+  --gradient-primary: linear-gradient(135deg, var(--accent-cyan), var(--accent-green));
+  --gradient-bg: linear-gradient(180deg, var(--bg-gradient-start), var(--bg-gradient-end));
+
+  --max-width: 1200px;
+  --radius: 12px;
+  --radius-small: 8px;
+  --container-padding: 24px;
+  --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  min-height: 100vh;
+  background: var(--gradient-bg);
+  background-attachment: fixed;
+  color: var(--text-primary);
+  line-height: 1.6;
+}
+
+a {
+  color: var(--accent-cyan);
+}
+
+.container {
+  max-width: var(--max-width);
+  margin: 0 auto;
+  padding: 0 var(--container-padding);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
