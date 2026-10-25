@@ -10,6 +10,10 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   output: "standalone",
+  images: {
+    // Course thumbnails are served from Bunny's CDN (Phase 6).
+    remotePatterns: [{ protocol: "https", hostname: "*.b-cdn.net" }],
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

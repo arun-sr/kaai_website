@@ -1,15 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { nextOrderRef } from "@/lib/orders/ref";
+import { truncateAll } from "./helpers";
 
-// DATABASE_URL is pointed at TEST_DATABASE_URL by the integration project in vitest.config.ts.
-
-async function truncateAll() {
-  const tables = await db.$queryRaw<{ tablename: string }[]>`
-    SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
-  const list = tables.map((t) => `"public"."${t.tablename}"`).join(", ");
-  await db.$executeRawUnsafe(`TRUNCATE ${list} RESTART IDENTITY CASCADE`);
-}
+// DATABASE_URL is pointed at TEST_DATABASE_URL by the integration project in vitest.config.mts.
 
 async function makeStudent(email = "student@example.com") {
   return db.user.create({ data: { name: "Test Student", email, emailVerified: true } });

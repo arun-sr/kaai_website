@@ -1,17 +1,24 @@
 import type { Metadata, Viewport } from "next";
+import { absoluteUrl, site } from "@/lib/site";
 import "./globals.css";
 
-const siteUrl = process.env.APP_URL ?? "https://www.keralaaiacademy.com";
+const description =
+  "KAAI — AI training in Kerala. Self-paced video courses and programs in Python, Data Science, Machine Learning and Generative AI.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
+  metadataBase: new URL(absoluteUrl("/")),
   title: {
-    default: "Kerala Academy for Artificial Intelligence (KAAI)",
-    template: "%s | KAAI",
+    default: `${site.name} (${site.shortName}) | AI Courses & Training`,
+    template: `%s | ${site.shortName}`,
   },
-  description:
-    "KAAI — AI training in Kerala. Practical courses in Python, Data Science, Machine Learning and Generative AI.",
-  icons: { icon: "/assets/kaai_logo.png", apple: "/assets/kaai_logo.png" },
+  description,
+  openGraph: {
+    type: "website",
+    siteName: `${site.name} (${site.shortName})`,
+    locale: "en_IN",
+    images: [{ url: "/assets/kaai_logo.png", alt: `${site.shortName} logo` }],
+  },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {

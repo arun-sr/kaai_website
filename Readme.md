@@ -13,7 +13,8 @@ Course commerce and learning platform for the Kerala Academy for Artificial Inte
 |---|---|
 | 1 Audit | ✅ Done |
 | 2 Foundation & database | ✅ Done |
-| 3 Public site, 4 Auth, 5 Razorpay, 6 Learning portal, 7 Admin, 8 Email & policies, 9 QA & launch | Not started |
+| 3 Public site (home, catalog, course pages, programs, about, contact, SEO) | ✅ Done |
+| 4 Auth, 5 Razorpay, 6 Learning portal, 7 Admin, 8 Email & policies, 9 QA & launch | Not started |
 
 ## Requirements
 
@@ -27,7 +28,7 @@ cp .env.example .env        # local defaults work as-is for development
 npm install                 # also generates the Prisma client
 npm run db:up               # starts Postgres on localhost:5433
 npm run db:migrate          # applies migrations
-npm run db:seed             # adds one DRAFT demo course
+npm run db:seed             # adds one published and one draft [DEMO] course
 npm run dev                 # http://localhost:3000
 ```
 
