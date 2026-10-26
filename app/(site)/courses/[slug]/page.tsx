@@ -226,8 +226,14 @@ export default async function CoursePage({ params }: { params: Params }) {
                     <ol className="lesson-list">
                       {m.lessons.map((l) => (
                         <li key={l.id}>
-                          <span className="name">{l.title}</span>
-                          {l.isPreview && <span className="badge green">Preview</span>}
+                          {l.isPreview ? (
+                            <Link className="name" href={`/learn/${course.slug}/${l.id}`}>
+                              {l.title}
+                            </Link>
+                          ) : (
+                            <span className="name">{l.title}</span>
+                          )}
+                          {l.isPreview && <span className="badge green">Free preview</span>}
                           {l.durationSec ? <span className="dur">{formatDuration(l.durationSec)}</span> : null}
                         </li>
                       ))}

@@ -30,9 +30,8 @@ export function PurchasePanel({ course, price, ownership, paymentsEnabled }: Pro
 
         {ownership === "owner" ? (
           <>
-            {/* The course player arrives in Phase 6; until then owners go to My Learning. */}
-            <Link className="btn primary large block" href="/dashboard">
-              Go to My Learning
+            <Link className="btn primary large block" href={`/learn/${course.slug}`}>
+              Continue learning
             </Link>
             <p className="purchase-note">You own this course.</p>
           </>
