@@ -17,7 +17,8 @@ Course commerce and learning platform for the Kerala Academy for Artificial Inte
 | 4 Student accounts (register, verify email, sign in, reset password, account, protected routes) | ✅ Done |
 | 5 Razorpay checkout, verification, webhooks, enrollment, refunds, reconciliation | ✅ Done (live test-mode purchase pending Razorpay test keys) |
 | 6 Learning portal (player, progress, dashboard, order history, protected video and downloads) | ✅ Done (real video needs Bunny keys) |
-| 7 Admin, 8 Email & policies, 9 QA & launch | Not started |
+| 7 Admin dashboard (courses, curriculum, video, downloads, orders, refunds, students, metrics, audit log) | ✅ Done |
+| 8 Email & policies, 9 QA & launch | Not started |
 
 ## Requirements
 

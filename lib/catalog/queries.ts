@@ -242,7 +242,19 @@ export interface CourseDetail extends CourseCard {
 /** A published course by slug, or null. Wrapped in React cache so metadata and page share one query. */
 export const getPublicCourse = cache(async (slug: string): Promise<CourseDetail | null> => {
   const row = await db.course.findFirst({ where: { slug, ...PUBLISHED }, select: detailSelect });
-  if (!row) return null;
+  return row ? toDetail(row) : null;
+});
+
+/**
+ * A course in any status, for an admin's "preview sales page". Only call this after
+ * checking the viewer is an admin; it bypasses the published-only rule.
+ */
+export const getCourseForAdminPreview = cache(async (slug: string): Promise<(CourseDetail & { status: string }) | null> => {
+  const row = await db.course.findUnique({ where: { slug }, select: { ...detailSelect, status: true } });
+  return row ? { ...toDetail(row), status: row.status } : null;
+});
+
+function toDetail(row: CourseDetailRow): CourseDetail {
   const card = toCard(row);
   const modules = row.modules.filter((m) => m.lessons.length > 0);
   const lessons = modules.flatMap((m) => m.lessons);
@@ -268,7 +280,7 @@ export const getPublicCourse = cache(async (slug: string): Promise<CourseDetail 
     totalDurationSec: lessons.reduce((s, l) => s + (l.durationSec ?? 0), 0),
     previewLessonCount: lessons.filter((l) => l.isPreview).length,
   };
-});
+}
 
 export async function getRelatedCourses(course: { id: string; categoryId: string | null }, limit = 3) {
   const rows = await db.course.findMany({

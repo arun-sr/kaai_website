@@ -43,3 +43,49 @@ export function downloadFilename(title: string, key: string): string {
   const base = title.replace(/[^A-Za-z0-9 ._-]+/g, "").trim().replace(/\s+/g, " ").slice(0, 80) || "resource";
   return base.toLowerCase().endsWith(ext) ? base : `${base}${ext}`;
 }
+
+/** Upload a file to private storage (admin only). */
+export async function putStoredFile(config: StorageConfig, key: string, body: ArrayBuffer, doFetch: typeof fetch = fetch): Promise<void> {
+  const res = await doFetch(storageUrl(config, key), {
+    method: "PUT",
+    headers: { AccessKey: config.apiKey, "Content-Type": "application/octet-stream" },
+    body,
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!res.ok) throw new Error(`Storage upload failed (${res.status})`);
+}
+
+/** Delete a stored file. A file that's already gone counts as deleted. */
+export async function deleteStoredFile(config: StorageConfig, key: string, doFetch: typeof fetch = fetch): Promise<void> {
+  const res = await doFetch(storageUrl(config, key), { method: "DELETE", headers: { AccessKey: config.apiKey }, signal: AbortSignal.timeout(30_000) });
+  if (!res.ok && res.status !== 404) throw new Error(`Storage delete failed (${res.status})`);
+}
+
+/** File types admins may attach to lessons, and the size limit. */
+export const RESOURCE_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  zip: "application/zip",
+  ipynb: "application/x-ipynb+json",
+  py: "text/x-python",
+  csv: "text/csv",
+  txt: "text/plain",
+  md: "text/markdown",
+  json: "application/json",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+};
+export const MAX_RESOURCE_BYTES = 50 * 1024 * 1024;
+
+/** A storage-safe version of an uploaded filename. */
+export function safeUploadName(name: string): { base: string; ext: string } | null {
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const ext = name.slice(dot + 1).toLowerCase();
+  if (!RESOURCE_TYPES[ext]) return null;
+  const base = name.slice(0, dot).replace(/[^A-Za-z0-9._ -]+/g, "").replace(/\s+/g, "-").replace(/^[.-]+/, "").slice(0, 60) || "file";
+  return { base, ext };
+}

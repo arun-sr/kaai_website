@@ -4,9 +4,9 @@ import { notFound } from "next/navigation";
 import { CourseCard } from "@/components/CourseCard";
 import { JsonLd } from "@/components/JsonLd";
 import { PurchasePanel } from "@/components/PurchasePanel";
-import { getCurrentUser } from "@/lib/auth/session";
+import { getCurrentUser, isAdminRole } from "@/lib/auth/session";
 import { LEVEL_LABELS } from "@/lib/catalog/params";
-import { getPublicCourse, getRelatedCourses, type CourseDetail } from "@/lib/catalog/queries";
+import { getCourseForAdminPreview, getPublicCourse, getRelatedCourses, type CourseDetail } from "@/lib/catalog/queries";
 import { getEnrollment } from "@/lib/enrollment/queries";
 import { DEFAULT_ACCESS_TERMS, DEFAULT_UPDATE_POLICY, NO_CERTIFICATE, REFUND_SUMMARY } from "@/lib/course-terms";
 import { formatDuration } from "@/lib/format";
@@ -19,8 +19,15 @@ export const dynamic = "force-dynamic";
 type Params = Promise<{ slug: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const course = await getPublicCourse((await params).slug);
-  if (!course) return { title: "Course not found", robots: { index: false } };
+  const { slug } = await params;
+  const course = await getPublicCourse(slug);
+  if (!course) {
+    const user = await getCurrentUser();
+    const preview = user && isAdminRole(user.role) ? await getCourseForAdminPreview(slug) : null;
+    return preview
+      ? { title: `Preview: ${preview.title}`, robots: { index: false, follow: false } }
+      : { title: "Course not found", robots: { index: false } };
+  }
   const title = course.seoTitle ?? course.title;
   const description = course.seoDescription ?? course.summary;
   const url = `/courses/${course.slug}`;
@@ -83,13 +90,23 @@ function courseJsonLd(course: CourseDetail, payablePaise: number) {
 }
 
 export default async function CoursePage({ params }: { params: Params }) {
-  const course = await getPublicCourse((await params).slug);
+  const { slug } = await params;
+  const user = await getCurrentUser();
+  let course = await getPublicCourse(slug);
+  // Admins can preview a course that isn't public yet; everyone else gets a 404.
+  let previewStatus: string | null = null;
+  if (!course && user && isAdminRole(user.role)) {
+    const preview = await getCourseForAdminPreview(slug);
+    if (preview) {
+      course = preview;
+      previewStatus = preview.status;
+    }
+  }
   if (!course) notFound();
 
   const price = priceDisplay(course.pricePaise);
-  const user = await getCurrentUser();
   const [related, enrollment] = await Promise.all([
-    getRelatedCourses(course),
+    previewStatus ? Promise.resolve([]) : getRelatedCourses(course),
     user ? getEnrollment(user.id, course.id) : Promise.resolve(null),
   ]);
   const ownership = enrollment?.status === "ACTIVE" ? "owner" : "none";
@@ -97,7 +114,15 @@ export default async function CoursePage({ params }: { params: Params }) {
 
   return (
     <>
-      <JsonLd data={courseJsonLd(course, price.payablePaise)} />
+      {previewStatus ? (
+        <div className="container">
+          <p className="notice" role="status" style={{ marginTop: 16 }}>
+            Admin preview: this course is <strong>{previewStatus.toLowerCase()}</strong> and isn&apos;t visible to the public.
+          </p>
+        </div>
+      ) : (
+        <JsonLd data={courseJsonLd(course, price.payablePaise)} />
+      )}
       <JsonLd
         data={{
           "@context": "https://schema.org",
