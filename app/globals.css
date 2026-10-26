@@ -1371,6 +1371,59 @@ a {
 }
 
 /* ===================================
+   CHECKOUT & ORDERS
+   =================================== */
+
+.checkout-wrap {
+  padding-bottom: 64px;
+}
+
+.checkout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.checkout-grid h2 {
+  font-size: 20px;
+  margin-bottom: 16px;
+}
+
+.summary-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.summary-table th,
+.summary-table td {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-color);
+  text-align: left;
+  font-weight: 400;
+  vertical-align: top;
+}
+
+.summary-table td {
+  text-align: right;
+  white-space: nowrap;
+  padding-left: 16px;
+}
+
+.summary-table tr.total th,
+.summary-table tr.total td {
+  font-weight: 800;
+  font-size: 18px;
+  border-bottom: none;
+}
+
+@media (max-width: 900px) {
+  .checkout-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===================================
    RESPONSIVE
    =================================== */
 

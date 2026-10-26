@@ -17,6 +17,8 @@ interface Templates {
   reset_password: { name: string; url: string };
   password_changed: { name: string; supportEmail?: string };
   existing_account_signup: { name: string; loginUrl: string; resetUrl: string };
+  purchase_confirmation: { name: string; orderRef: string; items: string[]; total: string; dashboardUrl: string };
+  refund_processed: { name: string; orderRef: string; amount: string; accessRemoved: boolean; supportEmail?: string };
 }
 
 export type TemplateName = keyof Templates;
@@ -28,6 +30,8 @@ export const SENSITIVE_KEYS: Record<TemplateName, readonly string[]> = {
   reset_password: ["url"],
   password_changed: [],
   existing_account_signup: [],
+  purchase_confirmation: [],
+  refund_processed: [],
 };
 
 export function escapeHtml(value: string): string {
@@ -110,6 +114,41 @@ export function renderEmail<T extends TemplateName>(template: T, payload: Templa
           ],
           { label: "Sign in", url: p.loginUrl },
         ),
+      };
+    }
+    case "purchase_confirmation": {
+      const p = payload as Templates["purchase_confirmation"];
+      const list = p.items.map((t) => `• ${t}`).join("\n");
+      return {
+        subject: `You're enrolled — order ${p.orderRef}`,
+        text: `Hi ${p.name},\n\nThank you for your purchase. Your payment is confirmed and your course is ready.\n\nOrder: ${p.orderRef}\n${list}\nTotal paid: ${p.total} (one-time payment)\n\nStart learning: ${p.dashboardUrl}\n\nYou have lifetime access to this course, including its future updates, under the course access terms. Sign in with this email address any time to continue.${footerText}`,
+        html: layout(
+          "You're enrolled",
+          [
+            `Hi ${escapeHtml(p.name)},`,
+            "Thank you for your purchase. Your payment is confirmed and your course is ready.",
+            `<strong>Order:</strong> ${escapeHtml(p.orderRef)}<br>${p.items.map((t) => escapeHtml(t)).join("<br>")}<br><strong>Total paid:</strong> ${escapeHtml(p.total)} (one-time payment)`,
+            "You have lifetime access to this course, including its future updates, under the course access terms. Sign in with this email address any time to continue.",
+          ],
+          { label: "Start learning", url: p.dashboardUrl },
+        ),
+      };
+    }
+    case "refund_processed": {
+      const p = payload as Templates["refund_processed"];
+      const support = p.supportEmail ?? site.email;
+      const access = p.accessRemoved
+        ? "As this was a full refund, the course has been removed from your account."
+        : "Your access to the course is unchanged.";
+      return {
+        subject: `Refund processed — order ${p.orderRef}`,
+        text: `Hi ${p.name},\n\nWe've processed a refund of ${p.amount} for order ${p.orderRef}. Depending on your bank, it can take 5–7 working days to appear.\n\n${access}\n\nQuestions? Contact us at ${support} and mention your order reference.${footerText}`,
+        html: layout("Refund processed", [
+          `Hi ${escapeHtml(p.name)},`,
+          `We've processed a refund of <strong>${escapeHtml(p.amount)}</strong> for order ${escapeHtml(p.orderRef)}. Depending on your bank, it can take 5–7 working days to appear.`,
+          escapeHtml(access),
+          `Questions? Contact us at ${escapeHtml(support)} and mention your order reference.`,
+        ]),
       };
     }
   }

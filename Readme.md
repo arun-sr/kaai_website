@@ -15,7 +15,8 @@ Course commerce and learning platform for the Kerala Academy for Artificial Inte
 | 2 Foundation & database | ✅ Done |
 | 3 Public site (home, catalog, course pages, programs, about, contact, SEO) | ✅ Done |
 | 4 Student accounts (register, verify email, sign in, reset password, account, protected routes) | ✅ Done |
-| 5 Razorpay, 6 Learning portal, 7 Admin, 8 Email & policies, 9 QA & launch | Not started |
+| 5 Razorpay checkout, verification, webhooks, enrollment, refunds, reconciliation | ✅ Done (live test-mode purchase pending Razorpay test keys) |
+| 6 Learning portal, 7 Admin, 8 Email & policies, 9 QA & launch | Not started |
 
 ## Requirements
 
@@ -72,3 +73,8 @@ Rules Prisma can't express (CHECK constraints, the case-insensitive email index)
 - **Access** to lessons is decided only by `canAccessLesson()` in `lib/enrollment/access.ts`.
 - **Nothing that orders or enrollments refer to is hard-deleted.** Courses are archived instead, and the database enforces this.
 - **Secrets** live only in `.env`, which is git-ignored. `.env.example` lists every variable with no secret values.
+
+## Troubleshooting
+
+- **The dev server keeps reloading the page.** This was seen once during development after a file was added and removed while `next dev` was running. Stop the server, delete `.next/dev`, and start it again. Production builds aren't affected.
+- **Buy buttons are disabled.** `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` aren't set. See `../docs/Phase5_Payments_Setup.md`.
