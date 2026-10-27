@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/AutoRefresh";
+import { RefundRequestForm } from "@/components/RefundRequestForm";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { formatInr } from "@/lib/money";
 import { reconcileOrder } from "@/lib/orders/reconcile";
+import { refundEligibility } from "@/lib/orders/refund-requests";
 import { getGateway, paymentsEnabled } from "@/lib/payments/config";
 import { hitRateLimit } from "@/lib/rate-limit";
 import { site } from "@/lib/site";
@@ -45,6 +47,7 @@ export default async function OrderPage({ params }: { params: Params }) {
   const courseSlug = order.items[0]?.course.slug;
   const pending = order.status === "CREATED" || order.status === "ATTEMPTED";
   const hasAccess = order.status === "PAID" || order.status === "PARTIALLY_REFUNDED" || order.status === "DISPUTED";
+  const refund = order.totalPaise > 0 ? await refundEligibility(user.id, order.publicRef) : null;
 
   return (
     <div className="container auth-wrap">
@@ -123,6 +126,29 @@ export default async function OrderPage({ params }: { params: Params }) {
             Try again
           </Link>
         ) : null}
+
+        {refund && (
+          <section className="refund-request" aria-labelledby="refund-heading">
+            <h2 id="refund-heading">Refunds</h2>
+            {refund.openRequestSince ? (
+              <p className="muted" role="status">
+                You asked for a refund on {refund.openRequestSince.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}. We&apos;ll
+                reply by email within 2 working days. Your access is unchanged meanwhile.
+              </p>
+            ) : (
+              <>
+                <p className="muted">
+                  {refund.withinPolicy
+                    ? `This order is within our refund policy (you've completed ${refund.watchedPercent}% of the course).`
+                    : "This order is outside the standard refund window, but you can still ask and we'll review it."}{" "}
+                  <Link href="/refund-policy">Refund policy</Link>
+                </p>
+                <RefundRequestForm orderRef={order.publicRef} />
+              </>
+            )}
+          </section>
+        )}
+
         <p className="auth-switch">
           Questions about this order? Email{" "}
           <a href={`mailto:${site.email}?subject=${encodeURIComponent(`Order ${order.publicRef}`)}`}>{site.email}</a> with your order

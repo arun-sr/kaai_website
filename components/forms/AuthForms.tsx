@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState } from "react";
 import {
   changePasswordAction,
+  deleteAccountAction,
   requestPasswordResetAction,
   resendVerificationAction,
   resetPasswordAction,
@@ -13,6 +14,7 @@ import {
   type FormState,
 } from "@/lib/auth/actions";
 import { PASSWORD_MIN } from "@/lib/auth/schemas";
+import { legalFacts } from "@/lib/policies";
 import { Field, FormMessage, SubmitButton } from "./Form";
 
 const idle: FormState = { status: "idle" };
@@ -44,6 +46,33 @@ export function SignUpForm({ next }: { next: string }) {
       <Field label="Email" name="email" type="email" autoComplete="email" required defaultValue={state.values?.email} error={state.fieldErrors?.email} />
       <Field label="Password" name="password" type="password" autoComplete="new-password" required minLength={PASSWORD_MIN} hint={passwordHint} error={state.fieldErrors?.password} />
       <Field label="Confirm password" name="confirmPassword" type="password" autoComplete="new-password" required error={state.fieldErrors?.confirmPassword} />
+      <div className="field checkbox">
+        <label>
+          <input
+            type="checkbox"
+            name="acceptTerms"
+            required
+            aria-invalid={state.fieldErrors?.acceptTerms ? true : undefined}
+            aria-describedby={state.fieldErrors?.acceptTerms ? "acceptTerms-error" : undefined}
+          />{" "}
+          <span>
+            I agree to the{" "}
+            <Link href="/terms" target="_blank">
+              Terms and Conditions
+            </Link>{" "}
+            and{" "}
+            <Link href="/privacy" target="_blank">
+              Privacy Policy
+            </Link>
+            . I am {legalFacts.minimumAge} or older, or my parent or guardian is creating this account for me.
+          </span>
+        </label>
+        {state.fieldErrors?.acceptTerms && (
+          <small id="acceptTerms-error" className="field-error">
+            {state.fieldErrors.acceptTerms}
+          </small>
+        )}
+      </div>
       <SubmitButton pendingText="Creating account…">Create account</SubmitButton>
     </form>
   );
@@ -121,6 +150,27 @@ export function ChangePasswordForm() {
       <Field label="New password" name="password" type="password" autoComplete="new-password" required minLength={PASSWORD_MIN} hint={passwordHint} error={state.fieldErrors?.password} />
       <Field label="Confirm new password" name="confirmPassword" type="password" autoComplete="new-password" required error={state.fieldErrors?.confirmPassword} />
       <SubmitButton pendingText="Changing…">Change password</SubmitButton>
+    </form>
+  );
+}
+
+export function DeleteAccountForm() {
+  const [state, action] = useActionState(deleteAccountAction, idle);
+  return (
+    <form
+      action={action}
+      className="auth-form"
+      noValidate
+      onSubmit={(e) => {
+        if (!window.confirm("Permanently delete your account? Your courses and progress will be removed. This can't be undone.")) e.preventDefault();
+      }}
+    >
+      <FormMessage state={state} />
+      <Field label="Your password" name="password" type="password" autoComplete="current-password" required error={state.fieldErrors?.password} />
+      <Field label="Type DELETE to confirm" name="confirm" autoComplete="off" required error={state.fieldErrors?.confirm} />
+      <button className="btn danger" type="submit">
+        Delete my account
+      </button>
     </form>
   );
 }

@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
-import { ChangePasswordForm, ProfileForm } from "@/components/forms/AuthForms";
+import Link from "next/link";
+import { ChangePasswordForm, DeleteAccountForm, ProfileForm } from "@/components/forms/AuthForms";
 import { signOutAction } from "@/lib/auth/actions";
 import { requireUser } from "@/lib/auth/session";
+import { db } from "@/lib/db";
+import { site } from "@/lib/site";
 
 export const metadata: Metadata = { title: "Account" };
 
@@ -10,6 +13,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 export default async function AccountPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requireUser("/account");
   const passwordChanged = (await searchParams).password === "changed";
+  const acceptedAt = (await db.user.findUnique({ where: { id: user.id }, select: { termsAcceptedAt: true } }))?.termsAcceptedAt ?? null;
 
   return (
     <>
@@ -40,6 +44,24 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
             </button>
           </form>
         </section>
+        <section className="card" aria-labelledby="privacy-heading">
+          <h2 id="privacy-heading">Your data</h2>
+          <p>
+            You accepted our <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>
+            {acceptedAt ? ` on ${acceptedAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}` : ""}. To get a copy of
+            the personal data we hold about you, email <a href={`mailto:${site.email}?subject=Data%20request`}>{site.email}</a>.
+          </p>
+        </section>
+        {user.role === "STUDENT" && (
+          <section className="card danger-zone" aria-labelledby="delete-heading">
+            <h2 id="delete-heading">Delete account</h2>
+            <p>
+              This removes your name, email, phone, password and learning progress, and ends access to your courses. Purchase records are kept
+              in anonymised form for accounting. This can&apos;t be undone.
+            </p>
+            <DeleteAccountForm />
+          </section>
+        )}
       </div>
     </>
   );

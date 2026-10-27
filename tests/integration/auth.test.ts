@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { authErrorCode } from "@/lib/auth/errors";
 import { authorizeApi, userFromHeaders } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { POLICY_VERSION } from "@/lib/policies";
 import { truncateAll } from "./helpers";
 
 const PASSWORD = "correct horse battery";
@@ -23,7 +24,7 @@ function urlFrom(row: { payload: unknown } | null): URL {
 }
 
 async function signUp(email: string, extra: Record<string, unknown> = {}) {
-  return auth.api.signUpEmail({ body: { name: "Asha", email, password: PASSWORD, callbackURL: "/verified", ...extra } as never });
+  return auth.api.signUpEmail({ body: { name: "Asha", email, password: PASSWORD, callbackURL: "/verified", termsVersion: POLICY_VERSION, ...extra } as never });
 }
 
 async function verify(email: string) {

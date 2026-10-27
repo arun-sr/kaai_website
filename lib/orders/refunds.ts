@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { alertAdmins } from "@/lib/email/alerts";
 import { deliverSoon, enqueueEmail } from "@/lib/email/outbox";
 import { accessActionForRefund } from "@/lib/enrollment/refund-policy";
 import { formatInr } from "@/lib/money";
@@ -177,8 +178,20 @@ export async function applyDispute(event: string, dispute: GatewayDispute, payme
       if (order.status === "PAID" || order.status === "PARTIALLY_REFUNDED") {
         await tx.order.update({ where: { id: order.id }, data: { status: "DISPUTED" } });
       }
-      // Access is unchanged while a dispute is open; an admin is alerted via the audit log.
+      // Access is unchanged while a dispute is open; staff are alerted to respond in Razorpay.
       await audit({ action: `dispute.${kind}`, entityType: "Order", entityId: order.id, before: { status: order.status }, after: { disputeId: dispute.id, amountPaise: dispute.amountPaise } }, tx);
+      await alertAdmins(
+        {
+          title: kind === "action_required" ? `Dispute needs a response: ${order.publicRef}` : `Payment disputed: ${order.publicRef}`,
+          lines: [
+            `${order.user.email} disputed ${dispute.amountPaise / 100} INR (Razorpay dispute ${dispute.id}).`,
+            "Respond with evidence in the Razorpay dashboard before the deadline. The student's access is unchanged for now.",
+          ],
+          path: `/admin/orders/${order.id}`,
+          dedupeKey: `dispute:${dispute.id}:${kind}`,
+        },
+        tx,
+      );
       return "applied" as const;
     }
 

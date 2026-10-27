@@ -96,7 +96,9 @@ export default async function CheckoutPage({ params }: { params: Params }) {
                 label={totals.totalPaise === 0 ? "Enroll for free" : `Pay ${formatInr(totals.totalPaise)} securely`}
               />
               <p className="purchase-note" style={{ marginTop: 12 }}>
-                Payments are processed by Razorpay (cards, UPI, net banking and wallets). KAAI never sees or stores your card details.
+                By paying you agree to our <Link href="/terms">Terms</Link>, <Link href="/refund-policy">Refund Policy</Link> and{" "}
+                <Link href="/course-access-policy">Course Access</Link> terms. Payments are processed by Razorpay (cards, UPI, net banking and
+                wallets). KAAI never sees or stores your card details.
               </p>
             </>
           ) : (

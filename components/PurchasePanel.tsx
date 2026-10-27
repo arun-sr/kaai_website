@@ -80,7 +80,8 @@ export function PurchasePanel({ course, price, ownership, paymentsEnabled }: Pro
 
         <p className="purchase-note">{course.accessTerms ?? DEFAULT_ACCESS_TERMS}</p>
         <p className="purchase-note">
-          <strong>Refunds:</strong> {REFUND_SUMMARY}
+          <strong>Refunds:</strong> {REFUND_SUMMARY} <Link href="/refund-policy">Refund policy</Link> ·{" "}
+          <Link href="/course-access-policy">What lifetime access means</Link>
         </p>
       </div>
     </aside>

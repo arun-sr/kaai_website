@@ -10,14 +10,14 @@ export interface EmailTransport {
 }
 
 /** Resend HTTP API. https://resend.com/docs/api-reference/emails/send-email */
-export function resendTransport(apiKey: string, from: string): EmailTransport {
+export function resendTransport(apiKey: string, from: string, replyTo?: string): EmailTransport {
   return {
     name: "resend",
     async send(email) {
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from, to: [email.to], subject: email.subject, text: email.text, html: email.html }),
+        body: JSON.stringify({ from, to: [email.to], subject: email.subject, text: email.text, html: email.html, ...(replyTo ? { reply_to: replyTo } : {}) }),
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) {
@@ -43,7 +43,7 @@ export const logTransport: EmailTransport = {
 export function transportFromEnv(env: Record<string, string | undefined> = process.env): EmailTransport {
   if (env.RESEND_API_KEY) {
     if (!env.EMAIL_FROM) throw new Error("EMAIL_FROM must be set when RESEND_API_KEY is set");
-    return resendTransport(env.RESEND_API_KEY, env.EMAIL_FROM);
+    return resendTransport(env.RESEND_API_KEY, env.EMAIL_FROM, env.EMAIL_REPLY_TO || undefined);
   }
   if (env.NODE_ENV === "production") {
     throw new Error("No email provider configured: set RESEND_API_KEY and EMAIL_FROM");

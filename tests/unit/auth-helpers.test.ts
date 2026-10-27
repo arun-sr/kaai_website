@@ -53,7 +53,7 @@ describe("clientIp", () => {
 });
 
 describe("auth schemas", () => {
-  const ok = { name: "Asha", email: " Asha@Example.com ", password: "long enough pw", confirmPassword: "long enough pw" };
+  const ok = { name: "Asha", email: " Asha@Example.com ", password: "long enough pw", confirmPassword: "long enough pw", acceptTerms: "on" };
 
   it("normalises email and accepts a valid sign-up", () => {
     const r = signUpSchema.safeParse(ok);
@@ -70,6 +70,11 @@ describe("auth schemas", () => {
   it("reports mismatched confirmation", () => {
     const r = signUpSchema.safeParse({ ...ok, confirmPassword: "different but long" });
     expect(fieldErrors(r.error!).confirmPassword).toBe("Passwords don't match.");
+  });
+
+  it("requires accepting the terms", () => {
+    const r = signUpSchema.safeParse({ ...ok, acceptTerms: "" });
+    expect(fieldErrors(r.error!).acceptTerms).toMatch(/accept the Terms/);
   });
 
   it("rejects markup in names", () => {
@@ -120,10 +125,11 @@ describe("email templates", () => {
     expect(escapeHtml(`'"`)).toBe("&#39;&quot;");
   });
 
-  it("security notice contains no link that could be phished as a reset", () => {
+  it("security notice contains no reset or verification link that could be phished", () => {
     const email = renderEmail("password_changed", { name: "Asha" });
     expect(email.subject).toMatch(/password was changed/);
-    expect(email.text).not.toMatch(/https?:\/\//);
+    expect(email.text).not.toMatch(/reset-password|verify-email|token=/);
+    expect(email.html).not.toMatch(/reset-password|verify-email|token=/);
   });
 });
 

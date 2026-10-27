@@ -1,4 +1,4 @@
-import { site } from "@/lib/site";
+import { absoluteUrl, site } from "@/lib/site";
 
 /**
  * Transactional email templates. Each one renders a subject, plain text and HTML.
@@ -19,6 +19,9 @@ interface Templates {
   existing_account_signup: { name: string; loginUrl: string; resetUrl: string };
   purchase_confirmation: { name: string; orderRef: string; items: string[]; total: string; dashboardUrl: string };
   refund_processed: { name: string; orderRef: string; amount: string; accessRemoved: boolean; supportEmail?: string };
+  enrollment_granted: { name: string; courseTitle: string; learnUrl: string };
+  refund_request_received: { name: string; orderRef: string; withinPolicy: boolean };
+  admin_alert: { title: string; lines: string[]; url: string };
 }
 
 export type TemplateName = keyof Templates;
@@ -32,6 +35,9 @@ export const SENSITIVE_KEYS: Record<TemplateName, readonly string[]> = {
   existing_account_signup: [],
   purchase_confirmation: [],
   refund_processed: [],
+  enrollment_granted: [],
+  refund_request_received: [],
+  admin_alert: [],
 };
 
 export function escapeHtml(value: string): string {
@@ -55,11 +61,12 @@ function layout(heading: string, paragraphs: string[], button?: { label: string;
 <p style="margin:0 0 24px;font-weight:800;color:#0d4573">${escapeHtml(site.name)} (${site.shortName})</p>
 <h1 style="margin:0 0 16px;font-size:22px;color:#0d4573">${escapeHtml(heading)}</h1>
 ${body}${cta}
-<p style="margin:24px 0 0;font-size:13px;color:#555">${escapeHtml(site.name)} · ${escapeHtml(site.address.display)} · ${escapeHtml(site.email)}</p>
+<p style="margin:24px 0 0;font-size:13px;color:#555">${escapeHtml(site.name)} · ${escapeHtml(site.address.display)} · ${escapeHtml(site.email)}<br>
+You're receiving this because of activity on your KAAI account. <a href="${escapeHtml(absoluteUrl("/privacy"))}" style="color:#555">Privacy Policy</a> · <a href="${escapeHtml(absoluteUrl("/contact"))}" style="color:#555">Contact us</a></p>
 </td></tr></table></td></tr></table></body></html>`;
 }
 
-const footerText = `\n\n— ${site.name} (${site.shortName})\n${site.address.display}\n${site.email}`;
+const footerText = `\n\n— ${site.name} (${site.shortName})\n${site.address.display}\n${site.email}\nPrivacy Policy: ${absoluteUrl("/privacy")}`;
 
 export function renderEmail<T extends TemplateName>(template: T, payload: TemplatePayload<T>): RenderedEmail {
   switch (template) {
@@ -149,6 +156,42 @@ export function renderEmail<T extends TemplateName>(template: T, payload: Templa
           escapeHtml(access),
           `Questions? Contact us at ${escapeHtml(support)} and mention your order reference.`,
         ]),
+      };
+    }
+    case "enrollment_granted": {
+      const p = payload as Templates["enrollment_granted"];
+      return {
+        subject: `You now have access to ${p.courseTitle}`,
+        text: `Hi ${p.name},\n\nKAAI has given you access to “${p.courseTitle}”. It's in My Learning whenever you sign in with this email address:\n${p.learnUrl}${footerText}`,
+        html: layout(
+          "Your course is ready",
+          [`Hi ${escapeHtml(p.name)},`, `KAAI has given you access to <strong>${escapeHtml(p.courseTitle)}</strong>. It's in My Learning whenever you sign in with this email address.`],
+          { label: "Start learning", url: p.learnUrl },
+        ),
+      };
+    }
+    case "refund_request_received": {
+      const p = payload as Templates["refund_request_received"];
+      const policy = p.withinPolicy
+        ? "Your request appears to be within our standard refund policy."
+        : "Your request is outside the standard refund window, so we'll review it individually.";
+      return {
+        subject: `We received your refund request — order ${p.orderRef}`,
+        text: `Hi ${p.name},\n\nWe've received your refund request for order ${p.orderRef}. ${policy} We'll reply within 2 working days. Your access is unchanged while we review it.\n\nRefund policy: ${absoluteUrl("/refund-policy")}${footerText}`,
+        html: layout("Refund request received", [
+          `Hi ${escapeHtml(p.name)},`,
+          `We've received your refund request for order <strong>${escapeHtml(p.orderRef)}</strong>. ${escapeHtml(policy)}`,
+          "We'll reply within 2 working days. Your access is unchanged while we review it.",
+          `<a href="${escapeHtml(absoluteUrl("/refund-policy"))}">Read the refund policy</a>`,
+        ]),
+      };
+    }
+    case "admin_alert": {
+      const p = payload as Templates["admin_alert"];
+      return {
+        subject: `[KAAI admin] ${p.title}`,
+        text: `${p.title}\n\n${p.lines.join("\n")}\n\n${p.url}`,
+        html: layout(p.title, p.lines.map((l) => escapeHtml(l)), { label: "Open in admin", url: p.url }),
       };
     }
   }

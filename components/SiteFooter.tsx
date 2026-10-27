@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { POLICY_PAGES } from "@/lib/policies";
 import { site, telHref } from "@/lib/site";
 
 export function SiteFooter() {
@@ -39,6 +40,16 @@ export function SiteFooter() {
               <li>
                 <Link href="/contact">Contact &amp; support</Link>
               </li>
+            </ul>
+          </nav>
+          <nav aria-label="Legal">
+            <h2>Policies</h2>
+            <ul>
+              {POLICY_PAGES.map((p) => (
+                <li key={p.href}>
+                  <Link href={p.href}>{p.title}</Link>
+                </li>
+              ))}
             </ul>
           </nav>
           <div>

@@ -1,11 +1,13 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { getGateway, paymentsEnabled } from "@/lib/payments/config";
 import { hitRateLimit } from "@/lib/rate-limit";
 import { startCheckout, type CheckoutErrorCode } from "./checkout";
 import { checkoutResponseSchema, confirmCheckoutPayment } from "./confirm";
+import { requestRefund } from "./refund-requests";
 
 /** What the browser needs to open Razorpay Checkout. Contains no secrets. */
 export type StartCheckoutResponse =
@@ -82,4 +84,26 @@ export async function verifyPaymentAction(input: unknown): Promise<VerifyRespons
     const order = await db.order.findFirst({ where: { gatewayOrderId: parsed.data.razorpay_order_id, userId: user.id }, select: { publicRef: true } });
     return order ? { ok: true, publicRef: order.publicRef, status: "pending" } : { ok: false, message: CONFIRM_MESSAGES.order_not_found };
   }
+}
+
+export type RefundRequestState = { status: "idle" } | { status: "done"; ok: boolean; message: string };
+
+/** Student-facing "Request a refund" on the order page. */
+export async function requestRefundAction(_: RefundRequestState, form: FormData): Promise<RefundRequestState> {
+  const user = await getCurrentUser();
+  if (!user) return { status: "done", ok: false, message: "Please sign in again." };
+  const limit = await hitRateLimit(`refund-request:user:${user.id}`, { limit: 5, windowSec: 3600 });
+  if (!limit.allowed) return { status: "done", ok: false, message: "Too many attempts. Please wait a while or email us." };
+  const orderRef = String(form.get("orderRef") ?? "");
+  if (!/^KAAI-\d{4}-\d{6}$/.test(orderRef)) return { status: "done", ok: false, message: "Order not found." };
+  const r = await requestRefund(user.id, orderRef, form.get("reason"));
+  if (!r.ok) return { status: "done", ok: false, message: r.message };
+  revalidatePath(`/orders/${orderRef}`);
+  return {
+    status: "done",
+    ok: true,
+    message: r.withinPolicy
+      ? "Request received. It looks within our refund policy; we'll confirm within 2 working days."
+      : "Request received. It's outside the standard window, so we'll review it and reply within 2 working days.",
+  };
 }

@@ -34,7 +34,13 @@ const matching = <T extends { password: string; confirmPassword: string }>(s: z.
   s.refine((v) => v.password === v.confirmPassword, { message: "Passwords don't match.", path: ["confirmPassword"] });
 
 export const signUpSchema = matching(
-  z.object({ name, email, password: newPassword, confirmPassword: z.string() }),
+  z.object({
+    name,
+    email,
+    password: newPassword,
+    confirmPassword: z.string(),
+    acceptTerms: z.literal("on", { error: "Please accept the Terms and Privacy Policy to create an account." }),
+  }),
 );
 
 export const signInSchema = z.object({

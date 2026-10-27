@@ -3,6 +3,7 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email/outbox";
+import { POLICY_VERSION } from "@/lib/policies";
 import { absoluteUrl } from "@/lib/site";
 import { PASSWORD_MAX, PASSWORD_MIN } from "./schemas";
 
@@ -82,7 +83,31 @@ export const auth = betterAuth({
     },
   },
 
+  user: {
+    additionalFields: {
+      // Sent by the sign-up form; checked and stamped by the hook below.
+      termsVersion: { type: "string", required: false, input: true, returned: false },
+      termsAcceptedAt: { type: "date", required: false, input: false, returned: false },
+    },
+  },
+
   databaseHooks: {
+    user: {
+      create: {
+        // Every account must accept the current Terms and Privacy Policy, even if
+        // someone calls the sign-up endpoint directly instead of using the form.
+        before: async (user) => {
+          if (user.termsVersion !== POLICY_VERSION) return false;
+          return { data: { ...user, termsAcceptedAt: new Date() } };
+        },
+      },
+      update: {
+        // Acceptance is recorded once at sign-up and can't be rewritten later.
+        // Better Auth merges this result into the update, so the fields are blanked
+        // with undefined (which the database layer skips) rather than deleted.
+        before: async () => ({ data: { termsVersion: undefined, termsAcceptedAt: undefined } }),
+      },
+    },
     session: {
       create: {
         // Soft-deleted accounts can never start a session.

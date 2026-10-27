@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { deleteAccount } from "@/lib/account/delete";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email/outbox";
 import { clientIp } from "@/lib/http";
@@ -20,7 +21,8 @@ import {
   signUpSchema,
   type FieldErrors,
 } from "./schemas";
-import { getCurrentUser } from "./session";
+import { POLICY_VERSION } from "@/lib/policies";
+import { getCurrentUser, userFromHeaders } from "./session";
 
 /**
  * Server actions behind the auth forms. Every action validates its input on the
@@ -44,7 +46,7 @@ function verifiedCallback(next: string) {
 }
 
 export async function signUpAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const raw = formFields(form, ["name", "email", "password", "confirmPassword", "next"] as const);
+  const raw = formFields(form, ["name", "email", "password", "confirmPassword", "next", "acceptTerms"] as const);
   const next = safeNext(raw.next);
   const values = { name: raw.name, email: raw.email };
   const parsed = signUpSchema.safeParse(raw);
@@ -58,7 +60,13 @@ export async function signUpAction(_prev: FormState, form: FormData): Promise<Fo
     // For an email that already has an account, Better Auth returns the same response
     // as a new sign-up and emails the owner instead, so this can't reveal who is registered.
     await auth.api.signUpEmail({
-      body: { name: parsed.data.name, email: parsed.data.email, password: parsed.data.password, callbackURL: verifiedCallback(next) },
+      body: {
+        name: parsed.data.name,
+        email: parsed.data.email,
+        password: parsed.data.password,
+        callbackURL: verifiedCallback(next),
+        termsVersion: POLICY_VERSION,
+      },
       headers: h,
     });
   } catch (err) {
@@ -205,4 +213,32 @@ export async function changePasswordAction(_prev: FormState, form: FormData): Pr
   // Better Auth rotates the session cookie here, which refreshes the page and would drop
   // in-form state, so the confirmation travels in the URL instead.
   redirect("/account?password=changed");
+}
+
+/**
+ * Delete the signed-in student's account (Privacy Policy, right to erasure).
+ * Requires the current password and typing DELETE, then anonymises the account.
+ */
+export async function deleteAccountAction(_prev: FormState, form: FormData): Promise<FormState> {
+  // Uncached lookup: the page rendered after the redirect must not reuse a cached signed-in user.
+  const user = await userFromHeaders(await headers());
+  if (!user) redirect("/login?next=/account");
+  const raw = formFields(form, ["password", "confirm"] as const);
+  if (raw.confirm.trim() !== "DELETE") return error("Type DELETE to confirm.", { fieldErrors: { confirm: "Type DELETE in capitals." } });
+  if (!raw.password) return error("Enter your password.", { fieldErrors: { password: "Enter your password." } });
+
+  const limit = await hitRateLimits([{ key: `delete-account:user:${user.id}`, rule: AUTH_LIMITS.passwordChangePerUser }]);
+  if (!limit.allowed) return error(rateLimitedMessage(limit.retryAfterSec));
+
+  const h = await headers();
+  try {
+    await auth.api.verifyPassword({ body: { password: raw.password }, headers: h });
+  } catch {
+    return error("That password is incorrect.", { fieldErrors: { password: "That password is incorrect." } });
+  }
+  const r = await deleteAccount(user.id);
+  if (!r.ok) return error(r.message);
+  // Sessions are already gone; this also expires the cookie in the browser.
+  await auth.api.signOut({ headers: h }).catch(() => undefined);
+  redirect("/account-deleted");
 }

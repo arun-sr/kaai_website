@@ -1235,7 +1235,7 @@ a {
 
 .footer-grid {
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr;
+  grid-template-columns: 1.6fr 1fr 1.3fr 1fr;
   gap: 32px;
   margin-bottom: 32px;
 }
@@ -1687,6 +1687,102 @@ a {
   .learn-sidebar {
     position: static;
     max-height: none;
+  }
+}
+
+/* ===================================
+   POLICY PAGES
+   =================================== */
+
+.policy-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 40px;
+  padding-top: 40px;
+  padding-bottom: 64px;
+  align-items: start;
+}
+
+.policy {
+  max-width: 780px;
+}
+
+.policy h1 {
+  font-size: 36px;
+  line-height: 1.2;
+  margin-bottom: 6px;
+}
+
+.policy .notice {
+  margin: 16px 0 8px;
+}
+
+.policy-body h2 {
+  font-size: 21px;
+  margin: 32px 0 10px;
+  color: var(--text-primary);
+}
+
+.policy-body ul,
+.policy-body ol {
+  padding-left: 22px;
+  display: grid;
+  gap: 8px;
+  color: var(--text-muted);
+  margin: 10px 0;
+}
+
+.policy-body li strong,
+.policy-body p strong {
+  color: var(--text-primary);
+}
+
+.lead-policy {
+  font-size: 18px;
+  margin-top: 20px;
+}
+
+.tbc {
+  background: rgba(255, 215, 0, 0.18);
+  color: var(--accent-yellow);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.policy-nav {
+  position: sticky;
+  top: calc(var(--header-height) + 16px);
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+
+.policy-nav h2 {
+  font-size: 15px;
+  margin-bottom: 10px;
+}
+
+.policy-nav ul {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.policy-nav a[aria-current="page"] {
+  color: var(--text-primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+@media (max-width: 900px) {
+  .policy-wrap {
+    grid-template-columns: 1fr;
+  }
+
+  .policy-nav {
+    position: static;
   }
 }
 
@@ -2179,4 +2275,31 @@ a {
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+.refund-request {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-color);
+}
+
+.refund-request h2 {
+  font-size: 18px;
+  margin-bottom: 8px;
+}
+
+.email-preview {
+  width: 100%;
+  height: 620px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-small);
+  background: #f4f7fa;
+  margin-top: 12px;
+}
+
+.email-text {
+  white-space: pre-wrap;
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-top: 8px;
 }

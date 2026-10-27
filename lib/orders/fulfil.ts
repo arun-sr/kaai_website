@@ -1,6 +1,7 @@
 import type { PaymentStatus, Prisma } from "@/generated/prisma/client";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { alertAdmins } from "@/lib/email/alerts";
 import { deliverSoon, enqueueEmail } from "@/lib/email/outbox";
 import { formatInr } from "@/lib/money";
 import { GatewayError, type GatewayPayment, type PaymentGateway } from "@/lib/payments/gateway";
@@ -117,6 +118,15 @@ export async function grantForPaidOrder(tx: Prisma.TransactionClient, orderId: s
       // The student already owns this course (e.g. paid two orders in two tabs).
       // Money was taken, so the order stays PAID; flag it for a refund review.
       await audit({ action: "order.duplicate_purchase", entityType: "Order", entityId: orderId, after: { courseId: item.courseId, existingEnrollmentId: existing.id } }, tx);
+      await alertAdmins(
+        {
+          title: `Duplicate purchase: ${order.publicRef}`,
+          lines: [`${order.user.email} paid again for “${item.titleSnapshot}”, which they already own.`, "The payment was captured; consider refunding this order."],
+          path: `/admin/orders/${orderId}`,
+          dedupeKey: `duplicate:${orderId}:${item.courseId}`,
+        },
+        tx,
+      );
     }
   }
 
@@ -159,6 +169,18 @@ export async function applyPayment(payment: GatewayPayment, source: "checkout" |
             entityType: "Order",
             entityId: order.id,
             after: { paymentId: payment.id, paidPaise: payment.amountPaise, paidCurrency: payment.currency, expectedPaise: order.totalPaise, expectedCurrency: order.currency, source },
+          },
+          tx,
+        );
+        await alertAdmins(
+          {
+            title: `Payment amount mismatch: ${order.publicRef}`,
+            lines: [
+              `Razorpay payment ${payment.id} is ${payment.amountPaise / 100} ${payment.currency}; the order expects ${order.totalPaise / 100} ${order.currency}.`,
+              "No access was granted. Check the payment in Razorpay.",
+            ],
+            path: `/admin/orders/${order.id}`,
+            dedupeKey: `mismatch:${payment.id}`,
           },
           tx,
         );
