@@ -5,7 +5,7 @@ import { alertAdmins } from "@/lib/email/alerts";
 import { deliverSoon, enqueueEmail } from "@/lib/email/outbox";
 import { accessActionForRefund } from "@/lib/enrollment/refund-policy";
 import { formatInr } from "@/lib/money";
-import type { GatewayPayment, GatewayRefund, PaymentGateway } from "@/lib/payments/gateway";
+import { GatewayError, type GatewayPayment, type GatewayRefund, type PaymentGateway } from "@/lib/payments/gateway";
 import { lockOrderByGatewayId, recordTransaction } from "./fulfil";
 
 /**
@@ -35,11 +35,17 @@ export async function recordRefundRequest(input: { orderId: string; userId: stri
 
 export type IssueRefundResult =
   | { ok: true; refundRecordId: string; status: "pending" | "processed" | "failed" }
-  | { ok: false; code: "NOT_REFUNDABLE" | "AMOUNT_INVALID" | "NO_CAPTURED_PAYMENT" | "GATEWAY_ERROR" };
+  | { ok: false; code: "NOT_REFUNDABLE" | "AMOUNT_INVALID" | "NO_CAPTURED_PAYMENT" | "GATEWAY_ERROR" | "GATEWAY_UNCERTAIN" };
 
 /**
  * Issue a refund through the gateway (used by the admin dashboard in Phase 7).
- * The record is created first so the gateway's idempotency key is stable across retries.
+ *
+ * The record is created first, under a lock on the order, so two admins (or a double
+ * submit) can't both pass the refundable-amount check. Its id is the gateway's
+ * idempotency key. If the gateway call fails without a clear answer (a timeout, a 5xx),
+ * the refund may still have gone through, so the record stays APPROVED and keeps
+ * counting against the refundable amount. Retrying the same amount reuses that record
+ * and its key, so Razorpay won't pay it out twice.
  */
 export async function issueRefund(input: {
   orderId: string;
@@ -48,41 +54,71 @@ export async function issueRefund(input: {
   actorId: string;
   gateway: PaymentGateway;
 }): Promise<IssueRefundResult> {
-  const order = await db.order.findUnique({
-    where: { id: input.orderId },
-    include: { transactions: { where: { status: { in: ["CAPTURED", "REFUNDED"] } } }, refunds: { where: { kind: "CONFIRMED", status: { in: ["APPROVED", "PROCESSED"] } } } },
-  });
-  if (!order || !(REFUNDABLE as readonly string[]).includes(order.status)) return { ok: false, code: "NOT_REFUNDABLE" };
-  const committed = order.refunds.reduce((s, r) => s + r.amountPaise, 0);
-  if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise <= 0 || committed + input.amountPaise > order.totalPaise) {
-    return { ok: false, code: "AMOUNT_INVALID" };
-  }
-  const payment = order.transactions[0];
-  if (!payment) return { ok: false, code: "NO_CAPTURED_PAYMENT" };
+  if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise <= 0) return { ok: false, code: "AMOUNT_INVALID" };
 
-  const record = await db.refundRecord.create({
-    data: { orderId: order.id, kind: "CONFIRMED", status: "APPROVED", amountPaise: input.amountPaise, reason: input.reason.slice(0, 1000) },
-  });
-  await audit({ actorId: input.actorId, action: "refund.issued", entityType: "Order", entityId: order.id, after: { refundRecordId: record.id, amountPaise: input.amountPaise } });
+  const prepared = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${input.orderId} FOR UPDATE`;
+    const order = await tx.order.findUnique({
+      where: { id: input.orderId },
+      include: {
+        transactions: { where: { status: { in: ["CAPTURED", "REFUNDED"] } }, orderBy: { createdAt: "asc" } },
+        refunds: { where: { kind: "CONFIRMED", status: { in: ["APPROVED", "PROCESSED"] } } },
+      },
+    });
+    if (!order || !(REFUNDABLE as readonly string[]).includes(order.status)) return { ok: false as const, code: "NOT_REFUNDABLE" as const };
 
+    // An earlier attempt for this amount whose outcome we never learned: retry it with the same key.
+    const unresolved = order.refunds.find((r) => r.status === "APPROVED" && r.gatewayRefundId === null && r.amountPaise === input.amountPaise);
+    const committed = order.refunds.filter((r) => r !== unresolved).reduce((s, r) => s + r.amountPaise, 0);
+    if (committed + input.amountPaise > order.totalPaise) return { ok: false as const, code: "AMOUNT_INVALID" as const };
+    const payment = order.transactions[0];
+    if (!payment) return { ok: false as const, code: "NO_CAPTURED_PAYMENT" as const };
+
+    const record =
+      unresolved ??
+      (await tx.refundRecord.create({
+        data: { orderId: order.id, kind: "CONFIRMED", status: "APPROVED", amountPaise: input.amountPaise, reason: input.reason.slice(0, 1000) },
+      }));
+    await audit(
+      { actorId: input.actorId, action: unresolved ? "refund.retried" : "refund.issued", entityType: "Order", entityId: order.id, after: { refundRecordId: record.id, amountPaise: input.amountPaise } },
+      tx,
+    );
+    return { ok: true as const, order, payment, record };
+  });
+  if (!prepared.ok) return { ok: false, code: prepared.code };
+  const { order, payment, record } = prepared;
+
+  let refund: GatewayRefund;
   try {
-    const refund = await input.gateway.refundPayment({
+    refund = await input.gateway.refundPayment({
       paymentId: payment.gatewayPaymentId,
       amountPaise: input.amountPaise,
       idempotencyKey: record.id,
       notes: { order_ref: order.publicRef, refund_record: record.id },
     });
+  } catch (err) {
+    console.error("refund: gateway call failed", err);
+    // Only a clear rejection means no money moved. Anything else might have been processed.
+    const rejected = err instanceof GatewayError && err.status !== null && err.status >= 400 && err.status < 500 && err.status !== 409;
+    if (rejected) {
+      await db.refundRecord.update({ where: { id: record.id }, data: { status: "FAILED" } });
+      return { ok: false, code: "GATEWAY_ERROR" };
+    }
+    return { ok: false, code: "GATEWAY_UNCERTAIN" };
+  }
+
+  // The refund exists at Razorpay from here on, so never mark the record FAILED.
+  // If anything below fails, the refund webhook finishes the job.
+  try {
     await db.refundRecord.update({ where: { id: record.id }, data: { gatewayRefundId: refund.id } });
     if (refund.status !== "pending") {
       const fresh = await input.gateway.fetchPayment(payment.gatewayPaymentId);
       await applyRefund(refund, fresh, input.actorId);
     }
-    return { ok: true, refundRecordId: record.id, status: refund.status };
   } catch (err) {
-    console.error("refund: gateway call failed", err);
-    await db.refundRecord.update({ where: { id: record.id }, data: { status: "FAILED" } });
-    return { ok: false, code: "GATEWAY_ERROR" };
+    console.error("refund: issued but follow-up failed; the webhook will reconcile it", err);
   }
+  return { ok: true, refundRecordId: record.id, status: refund.status };
 }
 
 async function revokeForOrder(tx: Prisma.TransactionClient, orderId: string, reason: string, actorId: string | null) {

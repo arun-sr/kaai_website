@@ -1,5 +1,6 @@
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { MAX_EVENT_ATTEMPTS } from "@/lib/payments/webhook";
 
 /**
  * Self-service account deletion (Privacy Policy, DPDP Act right to erasure).
@@ -44,10 +45,14 @@ export async function deleteAccount(userId: string, now = new Date()): Promise<D
     await tx.emailOutbox.updateMany({ where: { ...emailWhere, status: "PENDING" }, data: { status: "FAILED", lastError: "Recipient deleted their account" } });
     await tx.emailOutbox.updateMany({ where: emailWhere, data: { toEmail: placeholder, payload: { redacted: true } } });
 
-    // Razorpay notifications carry the customer's email and phone.
-    const patterns = [original, user.phone].filter((v): v is string => Boolean(v)).map((v) => `%${v}%`);
-    for (const pattern of patterns) {
-      await tx.$executeRaw`UPDATE "WebhookEvent" SET "payload" = '{"pruned":true}'::jsonb WHERE "payload"::text ILIKE ${pattern}`;
+    // Razorpay notifications carry the customer's email and phone. Only scrub events that are
+    // finished (or have given up retrying): an event still waiting to be processed needs its
+    // payload, and retention prunes it once it's done.
+    for (const pattern of webhookPatterns(original, user.phone)) {
+      await tx.$executeRaw`
+        UPDATE "WebhookEvent" SET "payload" = '{"pruned":true}'::jsonb
+        WHERE "payload"::text ILIKE ${pattern} ESCAPE '!'
+          AND ("status" IN ('PROCESSED', 'IGNORED') OR ("status" = 'FAILED' AND "attempts" >= ${MAX_EVENT_ATTEMPTS}))`;
     }
     await tx.rateLimitBucket.deleteMany({ where: { key: { contains: original } } });
 
@@ -55,4 +60,20 @@ export async function deleteAccount(userId: string, now = new Date()): Promise<D
     await audit({ actorId: user.id, action: "user.deleted", entityType: "User", entityId: user.id, after: { by: "self" } }, tx);
   });
   return { ok: true };
+}
+
+/** Escape LIKE wildcards so "a_b@x.com" can't match "axb@x.com". */
+export const likeEscape = (v: string) => v.replace(/[!%_]/g, (c) => `!${c}`);
+
+/**
+ * ILIKE patterns for one person's details inside a JSON payload. The email must be a whole
+ * JSON string value ("…"), so it can't match a longer address. The phone matches on its
+ * last 10 digits at the end of a value, so "+919876543210" and "9876543210" both match
+ * but a short number can't hit unrelated digit runs.
+ */
+export function webhookPatterns(email: string, phone: string | null): string[] {
+  const patterns = [`%"${likeEscape(email)}"%`];
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (digits.length >= 8) patterns.push(`%${likeEscape(digits.slice(-10))}"%`);
+  return patterns;
 }

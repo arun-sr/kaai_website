@@ -305,7 +305,9 @@ export async function issueRefundAction(_: AdminFormState, form: FormData): Prom
           : "Refund submitted to Razorpay. Access changes only when Razorpay confirms it.",
     });
   }
-  const msg = { NOT_REFUNDABLE: "This order can't be refunded.", AMOUNT_INVALID: "That amount is more than can be refunded.", NO_CAPTURED_PAYMENT: "No captured payment to refund.", GATEWAY_ERROR: "Razorpay rejected the refund. Check the Razorpay dashboard." };
+  const msg = { NOT_REFUNDABLE: "This order can't be refunded.", AMOUNT_INVALID: "That amount is more than can be refunded.", NO_CAPTURED_PAYMENT: "No captured payment to refund.", GATEWAY_ERROR: "Razorpay rejected the refund. Check the Razorpay dashboard.",
+    GATEWAY_UNCERTAIN: "Razorpay didn't confirm the refund, so it may still go through. Check the Razorpay dashboard. Retrying the same amount is safe and won't refund twice.",
+  };
   return done(fail(msg[r.code]));
 }
 

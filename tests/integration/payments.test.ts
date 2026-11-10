@@ -5,6 +5,7 @@ import { startCheckout } from "@/lib/orders/checkout";
 import { confirmCheckoutPayment } from "@/lib/orders/confirm";
 import { reconcileOrder, reconcilePendingOrders } from "@/lib/orders/reconcile";
 import { issueRefund, recordRefundRequest } from "@/lib/orders/refunds";
+import { GatewayError } from "@/lib/payments/gateway";
 import { handleRazorpayWebhook, retryWebhookEvents } from "@/lib/payments/webhook";
 import { FakeRazorpay } from "./fake-razorpay";
 import { truncateAll } from "./helpers";
@@ -424,6 +425,51 @@ describe("refunds and disputes", () => {
     expect(e).toMatchObject({ status: "REVOKED", revokeReason: "refund" });
     expect(await db.auditLog.count({ where: { action: "enrollment.revoked" } })).toBe(1);
     expect(await db.emailOutbox.count({ where: { template: "refund_processed" } })).toBe(1);
+  });
+
+  it("a refund that times out stays counted, and retrying it reuses the same idempotency key", async () => {
+    const { order, admin } = await paidOrder();
+    const keys: string[] = [];
+    const timingOut = Object.assign(Object.create(rzp.gateway) as typeof rzp.gateway, {
+      refundPayment: async (input: { idempotencyKey: string }) => {
+        keys.push(input.idempotencyKey);
+        throw new GatewayError("Razorpay request failed: timeout", null, null);
+      },
+    });
+    const half = order.totalPaise / 2;
+    expect(await issueRefund({ orderId: order.id, amountPaise: half, reason: "goodwill", actorId: admin.id, gateway: timingOut })).toEqual({ ok: false, code: "GATEWAY_UNCERTAIN" });
+    const [pending] = await db.refundRecord.findMany({ where: { orderId: order.id, kind: "CONFIRMED" } });
+    expect(pending).toMatchObject({ status: "APPROVED", gatewayRefundId: null });
+
+    // The uncertain amount still counts, so a different refund can't push past the total.
+    expect(await issueRefund({ orderId: order.id, amountPaise: half + 1, reason: "goodwill", actorId: admin.id, gateway: rzp.gateway })).toEqual({ ok: false, code: "AMOUNT_INVALID" });
+
+    const retry = await issueRefund({ orderId: order.id, amountPaise: half, reason: "goodwill", actorId: admin.id, gateway: rzp.gateway });
+    expect(retry).toMatchObject({ ok: true, refundRecordId: pending!.id });
+    expect(keys).toEqual([pending!.id]);
+    expect(await db.refundRecord.count({ where: { orderId: order.id, kind: "CONFIRMED" } })).toBe(1);
+  });
+
+  it("a definite gateway rejection marks the refund failed", async () => {
+    const { order, admin } = await paidOrder();
+    const rejecting = Object.assign(Object.create(rzp.gateway) as typeof rzp.gateway, {
+      refundPayment: async () => {
+        throw new GatewayError("Razorpay 400: bad request", 400, "BAD_REQUEST_ERROR");
+      },
+    });
+    expect(await issueRefund({ orderId: order.id, amountPaise: 1_000, reason: "goodwill", actorId: admin.id, gateway: rejecting })).toEqual({ ok: false, code: "GATEWAY_ERROR" });
+    expect((await db.refundRecord.findFirstOrThrow({ where: { orderId: order.id, kind: "CONFIRMED" } })).status).toBe("FAILED");
+  });
+
+  it("two refunds at once can't together exceed the amount paid", async () => {
+    const { order, admin } = await paidOrder();
+    const amount = Math.ceil(order.totalPaise * 0.6);
+    const results = await Promise.all([
+      issueRefund({ orderId: order.id, amountPaise: amount, reason: "double submit", actorId: admin.id, gateway: rzp.gateway }),
+      issueRefund({ orderId: order.id, amountPaise: amount, reason: "double submit", actorId: admin.id, gateway: rzp.gateway }),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok)).toEqual([{ ok: false, code: "AMOUNT_INVALID" }]);
   });
 
   it("refuses to refund more than was paid", async () => {

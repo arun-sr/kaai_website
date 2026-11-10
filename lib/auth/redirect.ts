@@ -10,6 +10,9 @@ export function safeNext(raw: unknown, fallback = "/dashboard"): string {
   try {
     const url = new URL(raw, "https://placeholder.invalid");
     if (url.origin !== "https://placeholder.invalid") return fallback;
+    // Normalising can turn "/.//evil.com" or "/%2e//evil.com" into "//evil.com", which a
+    // browser treats as another site, so check the result again, not just the input.
+    if (url.pathname.startsWith("//") || url.pathname.startsWith("/\\")) return fallback;
     // Never bounce back into the auth pages themselves.
     if (/^\/(login|register|forgot-password|reset-password|verify-email)(\/|$)/.test(url.pathname)) return fallback;
     return url.pathname + url.search + url.hash;

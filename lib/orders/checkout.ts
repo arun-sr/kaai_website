@@ -57,9 +57,12 @@ export async function startCheckout(input: StartCheckoutInput): Promise<Checkout
   if (totals.totalPaise > 0 && !input.gateway) return { kind: "error", code: "GATEWAY_ERROR" };
 
   let emailId: string | null = null;
+  let prepared: CheckoutResult | { kind: "needs_gateway"; orderId: string; publicRef: string };
   try {
-    const result = await db.$transaction(
-      async (tx): Promise<CheckoutResult> => {
+    // Step 1: decide in the database, under a per-student/course lock. No network calls in
+    // here, so a slow gateway can't hold database connections and locks.
+    prepared = await db.$transaction(
+      async (tx) => {
         // One checkout at a time per student and course.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`checkout:${input.userId}:${course.id}`}))`;
 
@@ -67,7 +70,7 @@ export async function startCheckout(input: StartCheckoutInput): Promise<Checkout
           where: { userId_courseId: { userId: input.userId, courseId: course.id } },
           select: { status: true },
         });
-        if (owned?.status === "ACTIVE") return { kind: "error", code: "ALREADY_OWNED" };
+        if (owned?.status === "ACTIVE") return { kind: "error", code: "ALREADY_OWNED" } as const;
 
         const open = await tx.order.findMany({
           where: { userId: input.userId, status: { in: [...OPEN_STATUSES] }, items: { some: { courseId: course.id } } },
@@ -75,13 +78,17 @@ export async function startCheckout(input: StartCheckoutInput): Promise<Checkout
           orderBy: { createdAt: "desc" },
         });
         for (const o of open) {
-          const reusable =
-            o.expiresAt > now && o.gatewayOrderId && o.totalPaise === totals.totalPaise && o.taxMode === tax.mode && o.taxRateBps === tax.rateBps;
-          if (reusable) {
-            return { kind: "pay", publicRef: o.publicRef, gatewayOrderId: o.gatewayOrderId!, amountPaise: o.totalPaise, currency: o.currency, courseTitle: course.title };
+          const sameTerms = o.expiresAt > now && o.totalPaise === totals.totalPaise && o.taxMode === tax.mode && o.taxRateBps === tax.rateBps;
+          if (sameTerms && o.gatewayOrderId) {
+            return { kind: "pay", publicRef: o.publicRef, gatewayOrderId: o.gatewayOrderId, amountPaise: o.totalPaise, currency: o.currency, courseTitle: course.title } as const;
           }
-          await tx.order.update({ where: { id: o.id }, data: { status: "EXPIRED" } });
-          await audit({ action: "order.expired", entityType: "Order", entityId: o.id, after: { reason: o.expiresAt <= now ? "timeout" : "superseded_by_new_price" } }, tx);
+          // An earlier attempt whose gateway call failed: finish it instead of starting another.
+          if (sameTerms && totals.totalPaise > 0) return { kind: "needs_gateway", orderId: o.id, publicRef: o.publicRef } as const;
+          // Only expire it if it's still open: a webhook may have just marked it paid.
+          const expired = await tx.order.updateMany({ where: { id: o.id, status: { in: [...OPEN_STATUSES] } }, data: { status: "EXPIRED" } });
+          if (expired.count > 0) {
+            await audit({ action: "order.expired", entityType: "Order", entityId: o.id, after: { reason: o.expiresAt <= now ? "timeout" : "superseded_by_new_price" } }, tx);
+          }
         }
 
         const publicRef = await nextOrderRef(tx, now);
@@ -116,26 +123,58 @@ export async function startCheckout(input: StartCheckoutInput): Promise<Checkout
           await tx.order.update({ where: { id: order.id }, data: { status: "PAID", paidAt: now } });
           const granted = await grantForPaidOrder(tx, order.id, "checkout:free");
           emailId = granted.emailId;
-          return { kind: "enrolled", publicRef };
+          return { kind: "enrolled", publicRef } as const;
         }
-
-        // The gateway call sits inside the transaction so a failed call leaves no orphan order.
-        const gatewayOrder = await input.gateway!.createOrder({
-          amountPaise: totals.totalPaise,
-          currency: course.currency,
-          receipt: publicRef,
-          notes: { order_ref: publicRef, course: course.slug },
-        });
-        if (gatewayOrder.amountPaise !== totals.totalPaise) throw new Error("Gateway order amount mismatch");
-        await tx.order.update({ where: { id: order.id }, data: { gatewayOrderId: gatewayOrder.id } });
-        return { kind: "pay", publicRef, gatewayOrderId: gatewayOrder.id, amountPaise: totals.totalPaise, currency: course.currency, courseTitle: course.title };
+        return { kind: "needs_gateway", orderId: order.id, publicRef } as const;
       },
-      { timeout: 25_000, maxWait: 10_000 },
+      { timeout: 10_000, maxWait: 10_000 },
     );
-    if (emailId) deliverSoon(emailId);
-    return result;
   } catch (err) {
     console.error("checkout: could not start", err);
     return { kind: "error", code: "GATEWAY_ERROR" };
   }
+  if (emailId) deliverSoon(emailId);
+  if (prepared.kind !== "needs_gateway") return prepared;
+
+  // Step 2: create the gateway order outside any transaction. If this fails, our order stays
+  // open without a gateway id; the next attempt reuses it, and reconcile expires it otherwise.
+  try {
+    const gatewayOrder = await input.gateway!.createOrder({
+      amountPaise: totals.totalPaise,
+      currency: course.currency,
+      receipt: prepared.publicRef,
+      notes: { order_ref: prepared.publicRef, course: course.slug },
+    });
+    if (gatewayOrder.amountPaise !== totals.totalPaise) throw new Error("Gateway order amount mismatch");
+    // Attach it only if no concurrent attempt got there first and the order is still open.
+    const attached = await db.order.updateMany({
+      where: { id: prepared.orderId, gatewayOrderId: null, status: { in: [...OPEN_STATUSES] } },
+      data: { gatewayOrderId: gatewayOrder.id },
+    });
+    let gatewayOrderId = gatewayOrder.id;
+    if (attached.count === 0) {
+      const current = await db.order.findUnique({ where: { id: prepared.orderId }, select: { gatewayOrderId: true, status: true } });
+      if (!current?.gatewayOrderId || !(OPEN_STATUSES as readonly string[]).includes(current.status)) throw new Error("Order is no longer open");
+      gatewayOrderId = current.gatewayOrderId;
+    }
+    return { kind: "pay", publicRef: prepared.publicRef, gatewayOrderId, amountPaise: totals.totalPaise, currency: course.currency, courseTitle: course.title };
+  } catch (err) {
+    console.error("checkout: could not create the gateway order", err);
+    await discardUnstartedOrder(prepared.orderId).catch((e) => console.error("checkout: could not discard the unstarted order", e));
+    return { kind: "error", code: "GATEWAY_ERROR" };
+  }
+}
+
+/**
+ * Remove an order that never reached the gateway, so a failed call leaves no half-created
+ * order. Nothing can have been paid against it: it has no gateway order id.
+ */
+async function discardUnstartedOrder(orderId: string) {
+  await db.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "Order" WHERE "id" = ${orderId} AND "gatewayOrderId" IS NULL AND "status" = 'CREATED' FOR UPDATE`;
+    if (!rows[0]) return;
+    await tx.orderItem.deleteMany({ where: { orderId } });
+    await tx.order.delete({ where: { id: orderId } });
+  });
 }

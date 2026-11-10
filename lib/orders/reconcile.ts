@@ -37,7 +37,10 @@ export async function reconcileOrder(orderId: string, gateway: PaymentGateway, n
   }
 
   if ((order.status === "CREATED" || order.status === "ATTEMPTED") && order.expiresAt <= now) {
-    await db.order.update({ where: { id: order.id }, data: { status: "EXPIRED" } });
+    // The status above was read before the gateway calls; a webhook may have marked the
+    // order paid since, so only expire it if it is still open.
+    const expired = await db.order.updateMany({ where: { id: order.id, status: { in: ["CREATED", "ATTEMPTED"] } }, data: { status: "EXPIRED" } });
+    if (expired.count === 0) return "skipped";
     await audit({ action: "order.expired", entityType: "Order", entityId: order.id, after: { reason: "timeout", via: "reconcile" } });
     return "expired";
   }

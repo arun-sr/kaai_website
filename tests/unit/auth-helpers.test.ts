@@ -15,6 +15,9 @@ describe("safeNext", () => {
   it.each([
     ["//evil.com"],
     ["/\\evil.com"],
+    ["/.//evil.com"],
+    ["/x/..//evil.com"],
+    ["/%2e//evil.com"],
     ["https://evil.com"],
     ["javascript:alert(1)"],
     ["evil.com"],
