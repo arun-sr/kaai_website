@@ -1,0 +1,34 @@
+# HTTPS (Let's Encrypt, automatic) in front of the app.
+{
+	email {$ACME_EMAIL:info@keralaaiacademy.com}
+}
+
+{$SITE_DOMAIN} {
+	encode zstd gzip
+
+	# Only admin pages accept large bodies (lesson download uploads, max 50 MB).
+	# Everything else, including the public login and sign-up forms, is capped at 1 MB.
+	@admin path /admin /admin/*
+	@public not path /admin /admin/*
+	request_body @admin {
+		max_size 52MB
+	}
+	request_body @public {
+		max_size 1MB
+	}
+
+	reverse_proxy app:3000 {
+		# The app rate-limits by this header (lib/http.ts). Caddy sets it from the real
+		# connection, replacing anything a client sent.
+		header_up X-Real-IP {remote_host}
+	}
+	log {
+		output stdout
+		format console
+	}
+}
+
+# Bare domain → www (keeps old links and SEO consolidated).
+{$APEX_DOMAIN} {
+	redir https://{$SITE_DOMAIN}{uri} permanent
+}

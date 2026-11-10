@@ -1,0 +1,105 @@
+# KAAI course platform — production stack for a single VPS.
+# See docs/Deployment_Runbook.md. Run from the repository root:
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production up -d --build
+name: kaai-prod
+
+x-app-env: &app-env
+  env_file: .env.production
+  environment:
+    NODE_ENV: production
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kaai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env.production}
+      POSTGRES_DB: ${POSTGRES_DB:-kaai}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kaai} -d ${POSTGRES_DB:-kaai}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # No published port: only the app can reach the database.
+
+  # Applies pending migrations, then exits. Never deletes data (migrate deploy, not reset).
+  migrate:
+    <<: *app-env
+    build: { context: .., target: build }
+    command: ["npx", "prisma", "migrate", "deploy"]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  app:
+    <<: *app-env
+    build: { context: .., target: runner }
+    image: kaai-platform:latest
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    expose: ["3000"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:-www.keralaaiacademy.com}
+      APEX_DOMAIN: ${APEX_DOMAIN:-keralaaiacademy.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [app]
+
+  # Calls the scheduled jobs over the internal network.
+  cron:
+    image: alpine:3.20
+    restart: unless-stopped
+    environment:
+      CRON_SECRET: ${CRON_SECRET:?set CRON_SECRET in deploy/.env.production}
+    volumes:
+      - ./crontab:/etc/crontabs/root:ro
+    command: ["sh", "-c", "apk add --no-cache curl >/dev/null && crond -f -l 8"]
+    depends_on: [app]
+
+  # Nightly compressed database dumps into deploy/backups, keeping the last 14.
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-kaai}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-kaai}
+      KEEP_DAYS: "14"
+    volumes:
+      - ./backups:/backups
+      - ./backup.sh:/backup.sh:ro
+    # A failed run is logged and retried an hour later instead of waiting a whole day.
+    entrypoint: ["sh", "-c", "while true; do if sh /backup.sh; then sleep 86400; else echo 'backup: FAILED, retrying in 1h' >&2; sleep 3600; fi; done"]
+    # Unhealthy when there's no dump from the last ~26 hours (`docker compose ps` shows it).
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups -name 'kaai-*.dump' -mmin -1560 | grep -q ."]
+      interval: 1h
+      start_period: 30m
+    depends_on:
+      db: { condition: service_healthy }
+
+  # One-off admin commands, e.g.:
+  #   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production run --rm tools npm run admin:create -- --email you@example.com
+  tools:
+    <<: *app-env
+    build: { context: .., target: build }
+    profiles: ["tools"]
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

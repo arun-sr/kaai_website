@@ -1,7 +1,8 @@
 import { z } from "zod";
 
-export const PASSWORD_MIN = 10;
-export const PASSWORD_MAX = 128;
+import { PASSWORD_MAX, PASSWORD_MIN } from "./constants";
+
+export { PASSWORD_MAX, PASSWORD_MIN };
 
 const email = z
   .string({ error: "Enter your email address." })

@@ -19,7 +19,7 @@ Course commerce and learning platform for the Kerala Academy for Artificial Inte
 | 6 Learning portal (player, progress, dashboard, order history, protected video and downloads) | ✅ Done (real video needs Bunny keys) |
 | 7 Admin dashboard (courses, curriculum, video, downloads, orders, refunds, students, metrics, audit log) | ✅ Done |
 | 8 Policies (drafts for review), consent, refund requests, account deletion, retention, staff alerts | ✅ Done |
-| 9 QA & launch | Not started |
+| 9 E2E tests (Playwright), security review, Docker/Caddy deployment, launch checklist | ✅ Done (Caddy/TLS to be verified on staging) |
 
 ## Requirements
 
@@ -38,6 +38,19 @@ npm run dev                 # http://localhost:3000
 ```
 
 Check that the app can reach the database at `http://localhost:3000/api/health`.
+
+## Tests
+
+```bash
+npm run lint && npm run typecheck
+npm test                    # unit + integration (needs the db container)
+npm run test:e2e            # production build + Playwright in Chrome, database kaai_e2e
+```
+
+## Deployment
+
+Production runs with Docker Compose on one VPS (`Dockerfile`, `deploy/`). See `docs/Deployment_Runbook.md` and `docs/Launch_Checklist.md` in the project docs folder.
+
 
 Integration tests need a separate database, set in `TEST_DATABASE_URL` (already in `.env.example`). The test run creates it, migrates it and **empties every table in it**.
 

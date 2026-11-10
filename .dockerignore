@@ -1,0 +1,20 @@
+node_modules
+.next
+generated
+legacy
+test-results
+playwright-report
+coverage
+backups
+**/backups
+# deploy/ holds the live .env.production and nightly DB dumps; the image needs none of it.
+deploy
+.git
+.github
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+*.log
+AGENTS.md

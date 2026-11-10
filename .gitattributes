@@ -1,0 +1,5 @@
+# Files that run inside Linux containers must keep LF endings, even in a Windows checkout.
+*.sh text eol=lf
+Dockerfile text eol=lf
+deploy/crontab text eol=lf
+deploy/Caddyfile text eol=lf

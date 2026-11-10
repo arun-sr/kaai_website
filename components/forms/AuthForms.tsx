@@ -13,7 +13,7 @@ import {
   updateProfileAction,
   type FormState,
 } from "@/lib/auth/actions";
-import { PASSWORD_MIN } from "@/lib/auth/schemas";
+import { PASSWORD_MIN } from "@/lib/auth/constants";
 import { legalFacts } from "@/lib/policies";
 import { Field, FormMessage, SubmitButton } from "./Form";
 
@@ -166,8 +166,8 @@ export function DeleteAccountForm() {
       }}
     >
       <FormMessage state={state} />
-      <Field label="Your password" name="password" type="password" autoComplete="current-password" required error={state.fieldErrors?.password} />
-      <Field label="Type DELETE to confirm" name="confirm" autoComplete="off" required error={state.fieldErrors?.confirm} />
+      <Field id="delete-password" label="Your password" name="password" type="password" autoComplete="current-password" required error={state.fieldErrors?.password} />
+      <Field id="delete-confirm" label="Type DELETE to confirm" name="confirm" autoComplete="off" required error={state.fieldErrors?.confirm} />
       <button className="btn danger" type="submit">
         Delete my account
       </button>
