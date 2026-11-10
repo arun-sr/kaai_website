@@ -2,6 +2,8 @@ import type { RenderedEmail } from "./templates";
 
 export interface OutgoingEmail extends RenderedEmail {
   to: string;
+  /** Same key → the provider sends at most once (Resend keeps keys for 24 hours). */
+  idempotencyKey?: string;
 }
 
 export interface EmailTransport {
@@ -16,7 +18,11 @@ export function resendTransport(apiKey: string, from: string, replyTo?: string):
     async send(email) {
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          ...(email.idempotencyKey ? { "Idempotency-Key": email.idempotencyKey } : {}),
+        },
         body: JSON.stringify({ from, to: [email.to], subject: email.subject, text: email.text, html: email.html, ...(replyTo ? { reply_to: replyTo } : {}) }),
         signal: AbortSignal.timeout(10_000),
       });

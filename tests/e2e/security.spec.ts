@@ -36,3 +36,10 @@ test("cron endpoints refuse requests without the secret", async ({ request }) =>
     expect((await request.post(path, { headers: { authorization: "Bearer wrong-secret-0123456789" } })).status()).toBe(401);
   }
 });
+
+test("auth endpoints the site doesn't use over HTTP are closed", async ({ request }) => {
+  for (const path of ["/api/auth/sign-in/email", "/api/auth/sign-up/email", "/api/auth/request-password-reset", "/api/auth/send-verification-email", "/api/auth/update-user"]) {
+    expect((await request.post(path, { data: { email: "someone@example.com", password: "irrelevant-password" } })).status()).toBe(404);
+  }
+  expect((await request.get("/api/auth/get-session")).status()).toBe(200);
+});

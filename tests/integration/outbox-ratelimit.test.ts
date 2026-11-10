@@ -67,6 +67,21 @@ describe("email outbox", () => {
     expect(await db.emailOutbox.count()).toBe(1);
   });
 
+  it("concurrent enqueues with one dedupe key insert once and never throw", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => db.$transaction((tx) => enqueueEmail({ ...verifyEmail, dedupeKey: "dispute:dp_1" }, tx))),
+    );
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await db.emailOutbox.count()).toBe(1);
+  });
+
+  it("sends each row with a stable idempotency key", async () => {
+    const row = (await enqueueEmail(verifyEmail))!;
+    const { transport, send } = fakeTransport();
+    await deliverEmail(row.id, transport);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: `outbox-${row.id}` }));
+  });
+
   it("the cron processor delivers everything that is due", async () => {
     await enqueueEmail(verifyEmail);
     await enqueueEmail({ template: "password_changed", to: "b@example.com", payload: { name: "B" } });

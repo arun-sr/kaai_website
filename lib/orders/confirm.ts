@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import type { PaymentGateway } from "@/lib/payments/gateway";
-import { applyPayment, ensureCaptured } from "./fulfil";
+import { PAID_LIKE, applyPayment, ensureCaptured } from "./fulfil";
 
 export const checkoutResponseSchema = z.object({
   razorpay_order_id: z.string().min(1).max(64),
@@ -27,7 +27,7 @@ export async function confirmCheckoutPayment(userId: string, input: unknown, gat
 
   const order = await db.order.findFirst({
     where: { gatewayOrderId: parsed.data.razorpay_order_id, userId },
-    select: { publicRef: true, gatewayOrderId: true, totalPaise: true, currency: true },
+    select: { publicRef: true, gatewayOrderId: true, totalPaise: true, currency: true, status: true },
   });
   if (!order?.gatewayOrderId) return { ok: false, reason: "order_not_found" };
 
@@ -43,7 +43,11 @@ export async function confirmCheckoutPayment(userId: string, input: unknown, gat
 
   let payment = await gateway.fetchPayment(parsed.data.razorpay_payment_id);
   if (payment.orderId !== order.gatewayOrderId) return { ok: false, reason: "payment_mismatch" };
-  payment = await ensureCaptured(gateway, payment, order.totalPaise, order.currency);
+  // Never capture a second payment for an order that's already paid: left uncaptured,
+  // Razorpay releases the authorization back to the customer automatically.
+  if (!(PAID_LIKE as readonly string[]).includes(order.status)) {
+    payment = await ensureCaptured(gateway, payment, order.totalPaise, order.currency);
+  }
 
   const result = await applyPayment(payment, "checkout");
   if (result.outcome === "paid" || result.outcome === "already_paid") return { ok: true, publicRef: order.publicRef, status: "paid" };

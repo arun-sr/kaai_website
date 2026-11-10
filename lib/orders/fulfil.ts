@@ -41,7 +41,7 @@ const STATUS_MAP: Record<GatewayPayment["status"], PaymentStatus> = {
 // Webhooks can arrive out of order; a payment's recorded status only moves forward.
 const RANK: Record<PaymentStatus, number> = { CREATED: 0, FAILED: 1, AUTHORIZED: 1, CAPTURED: 2, REFUNDED: 3 };
 
-const PAID_LIKE = ["PAID", "REFUNDED", "PARTIALLY_REFUNDED", "DISPUTED"] as const;
+export const PAID_LIKE = ["PAID", "REFUNDED", "PARTIALLY_REFUNDED", "DISPUTED"] as const;
 
 /** Lock and return an order by the gateway's order id. */
 export async function lockOrderByGatewayId(tx: Prisma.TransactionClient, gatewayOrderId: string) {
@@ -186,7 +186,34 @@ export async function applyPayment(payment: GatewayPayment, source: "checkout" |
         );
         return { outcome: "mismatch", ...ref };
       }
-      if ((PAID_LIKE as readonly string[]).includes(order.status)) return { outcome: "already_paid", ...ref };
+      if ((PAID_LIKE as readonly string[]).includes(order.status)) {
+        // A different payment already completed this order, so this one is a duplicate charge
+        // (e.g. a late UPI success after a card retry). Staff must refund it in Razorpay.
+        if (payment.status === "captured") {
+          // The earliest captured payment is the one that paid; replays of it aren't duplicates.
+          const other = await tx.paymentTransaction.findFirst({
+            where: { orderId: order.id, status: { in: ["CAPTURED", "REFUNDED"] } },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: { gatewayPaymentId: true },
+          });
+          if (other && other.gatewayPaymentId !== payment.id) {
+            await audit({ action: "payment.duplicate", entityType: "Order", entityId: order.id, after: { paymentId: payment.id, paidBy: other.gatewayPaymentId, source } }, tx);
+            await alertAdmins(
+              {
+                title: `Duplicate payment on ${order.publicRef}`,
+                lines: [
+                  `Razorpay payment ${payment.id} (${payment.amountPaise / 100} ${payment.currency}) was captured, but the order was already paid by ${other.gatewayPaymentId}.`,
+                  "The student has been charged twice. Refund the duplicate payment in the Razorpay dashboard.",
+                ],
+                path: `/admin/orders/${order.id}`,
+                dedupeKey: `duplicate:${payment.id}`,
+              },
+              tx,
+            );
+          }
+        }
+        return { outcome: "already_paid", ...ref };
+      }
       if (payment.status === "refunded") {
         // Refunded before we ever saw the capture: record it, but don't grant access.
         return { outcome: "failed", ...ref };
@@ -199,6 +226,8 @@ export async function applyPayment(payment: GatewayPayment, source: "checkout" |
       return { outcome: "paid", ...ref };
     }
 
+    // An extra, uncaptured attempt on an order another payment already completed.
+    if ((PAID_LIKE as readonly string[]).includes(order.status)) return { outcome: "already_paid", ...ref };
     if (order.status === "CREATED") await tx.order.update({ where: { id: order.id }, data: { status: "ATTEMPTED" } });
     return { outcome: payment.status === "failed" ? "failed" : "not_captured", ...ref };
   });

@@ -268,6 +268,34 @@ describe("webhooks", () => {
     expect(await db.emailOutbox.count({ where: { template: "purchase_confirmation" } })).toBe(1);
   });
 
+  it("a second captured payment on a paid order alerts staff once; replays of the first don't", async () => {
+    const u = await student();
+    await course();
+    const r = await payable(u.id);
+    const first = rzp.pay(r.gatewayOrderId);
+    await deliver(rzp.webhook("payment.captured", { payment: first }));
+    await deliver(rzp.webhook("payment.captured", { payment: first })); // replay under a new event id
+    expect(await db.auditLog.count({ where: { action: "payment.duplicate" } })).toBe(0);
+
+    const second = rzp.pay(r.gatewayOrderId);
+    const hook = rzp.webhook("payment.captured", { payment: second });
+    await deliver(hook);
+    await deliver(rzp.webhook("payment.captured", { payment: second }));
+    expect(await db.enrollment.count()).toBe(1);
+    expect(await db.auditLog.count({ where: { action: "payment.duplicate" } })).toBe(2);
+    expect(await db.emailOutbox.count({ where: { template: "admin_alert", dedupeKey: `alert:duplicate:${String(second.id)}` } })).toBe(1);
+  });
+
+  it("the checkout callback doesn't capture a second payment for a paid order", async () => {
+    const u = await student();
+    await course();
+    const r = await payable(u.id);
+    await deliver(rzp.webhook("payment.captured", { payment: rzp.pay(r.gatewayOrderId) }));
+    const late = rzp.pay(r.gatewayOrderId, { status: "authorized" });
+    expect(await confirmCheckoutPayment(u.id, rzp.checkoutResponse(late), rzp.gateway)).toMatchObject({ ok: true, status: "paid" });
+    expect(rzp.payments.get(String(late.id))!.status).toBe("authorized");
+  });
+
   it("tolerate out-of-order events: a late 'authorized' doesn't downgrade a capture", async () => {
     const u = await student();
     await course();

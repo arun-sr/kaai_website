@@ -35,8 +35,10 @@ export async function enqueueEmail<T extends TemplateName>(
     dedupeKey: input.dedupeKey ?? null,
   };
   if (input.dedupeKey) {
-    const existing = await tx.emailOutbox.findUnique({ where: { dedupeKey: input.dedupeKey }, select: { id: true } });
-    if (existing) return null;
+    // ON CONFLICT DO NOTHING: two concurrent callers with the same key can't both insert,
+    // and the loser gets null instead of a unique-key error that would abort its transaction.
+    const [row] = await tx.emailOutbox.createManyAndReturn({ data: [data], skipDuplicates: true, select: { id: true } });
+    return row ?? null;
   }
   return tx.emailOutbox.create({ data, select: { id: true } });
 }
@@ -84,7 +86,8 @@ export async function deliverEmail(id: string, transport?: EmailTransport, now =
   const template = row.template as TemplateName;
   try {
     const rendered = renderEmail(template, row.payload as never);
-    await (transport ?? transportFromEnv()).send({ to: row.toEmail, ...rendered });
+    // The row id makes a resend after a crash (sent, but not yet marked SENT) a no-op at the provider.
+    await (transport ?? transportFromEnv()).send({ to: row.toEmail, idempotencyKey: `outbox-${row.id}`, ...rendered });
     await db.emailOutbox.update({
       where: { id },
       data: { status: "SENT", sentAt: new Date(), attempts: { increment: 1 }, lastError: null, payload: redact(template, row.payload) },
@@ -116,6 +119,14 @@ export async function processOutbox(limit = 25, transport?: EmailTransport, now 
     select: { id: true },
   });
   const results: Record<DeliveryResult, number> = { sent: 0, retry: 0, failed: 0, skipped: 0 };
-  for (const { id } of due) results[await deliverEmail(id, transport, now)] += 1;
+  for (const { id } of due) {
+    // One row's database error mustn't stop the rest of the batch.
+    try {
+      results[await deliverEmail(id, transport, now)] += 1;
+    } catch (err) {
+      console.error(`outbox: delivering ${id} failed`, err);
+      results.retry += 1;
+    }
+  }
   return results;
 }

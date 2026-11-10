@@ -123,11 +123,23 @@ export async function updateLesson(actorId: string, lessonId: string, input: unk
 }
 
 export async function setLessonStatus(actorId: string, lessonId: string, status: "PUBLISHED" | "DRAFT"): Promise<AdminResult> {
-  const lesson = await db.lesson.findUnique({ where: { id: lessonId }, select: { status: true, title: true } });
+  const lesson = await db.lesson.findUnique({ where: { id: lessonId }, select: { status: true, title: true, module: { select: { courseId: true } } } });
   if (!lesson) return fail("Lesson not found.");
   if (lesson.status === status) return ok();
-  await db.lesson.update({ where: { id: lessonId }, data: { status } });
-  await audit({ actorId, action: status === "PUBLISHED" ? "lesson.published" : "lesson.unpublished", entityType: "Lesson", entityId: lessonId });
+  const courseId = lesson.module.courseId;
+  const blocked = await db.$transaction(async (tx) => {
+    // Lock the course so two admins can't each unpublish one of its last two lessons.
+    const [course] = await tx.$queryRaw<{ status: string }[]>`SELECT "status" FROM "Course" WHERE "id" = ${courseId} FOR UPDATE`;
+    if (status === "DRAFT" && course?.status === "PUBLISHED") {
+      const others = await tx.lesson.count({ where: { status: "PUBLISHED", id: { not: lessonId }, module: { courseId } } });
+      // Buyers of a live course must get something: keep at least one lesson published.
+      if (others === 0) return true;
+    }
+    await tx.lesson.update({ where: { id: lessonId }, data: { status } });
+    await audit({ actorId, action: status === "PUBLISHED" ? "lesson.published" : "lesson.unpublished", entityType: "Lesson", entityId: lessonId }, tx);
+    return false;
+  });
+  if (blocked) return fail("This is the course's only published lesson. Unpublish the course first, or publish another lesson.");
   return ok(
     status === "PUBLISHED"
       ? "Lesson published. Students who own the course can watch it now."

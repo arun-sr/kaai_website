@@ -204,6 +204,17 @@ describe("curriculum", () => {
     expect((await db.lessonProgress.findFirstOrThrow()).completedAt).not.toBeNull();
   });
 
+  it("a published course keeps at least one published lesson", async () => {
+    const id = await makeCourse({ status: "PUBLISHED" });
+    const lesson = await db.lesson.findFirstOrThrow({ where: { module: { courseId: id } } });
+    expect(await curriculum.setLessonStatus(admin.id, lesson.id, "DRAFT")).toMatchObject({ ok: false, message: expect.stringMatching(/only published lesson/) });
+    expect((await db.lesson.findUniqueOrThrow({ where: { id: lesson.id } })).status).toBe("PUBLISHED");
+
+    // Once the course is unpublished, its last lesson can be too.
+    await courses.setCourseStatus(admin.id, id, "UNPUBLISHED");
+    expect(await curriculum.setLessonStatus(admin.id, lesson.id, "DRAFT")).toMatchObject({ ok: true });
+  });
+
   it("modules with published lessons can't be deleted", async () => {
     const id = await makeCourse();
     const m = await db.module.findFirstOrThrow({ where: { courseId: id } });
