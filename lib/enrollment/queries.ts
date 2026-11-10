@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 export async function getEnrollment(userId: string, courseId: string) {
   return db.enrollment.findUnique({
     where: { userId_courseId: { userId, courseId } },
-    select: { id: true, status: true, grantedAt: true },
+    select: { id: true, status: true, grantedAt: true, revokeKind: true },
   });
 }
 

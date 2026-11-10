@@ -10,8 +10,11 @@ import { Price } from "./Price";
 interface Props {
   course: CourseDetail;
   price: PriceDisplay;
-  /** "owner" when the viewer already holds an active enrollment for this course. */
-  ownership: "none" | "owner";
+  /**
+   * "owner": the viewer holds an active enrollment. "revoked": staff removed the viewer's
+   * access, which can't be bought back (lib/orders/checkout.ts).
+   */
+  ownership: "none" | "owner" | "revoked";
   paymentsEnabled: boolean;
 }
 
@@ -35,6 +38,11 @@ export function PurchasePanel({ course, price, ownership, paymentsEnabled }: Pro
             </Link>
             <p className="purchase-note">You own this course.</p>
           </>
+        ) : ownership === "revoked" ? (
+          <p className="notice">
+            Your access to this course was removed by KAAI, so it can&apos;t be bought again. If you think this is a mistake,{" "}
+            <a href={`mailto:${site.email}?subject=${encodeURIComponent(`Access to ${course.title}`)}`}>email us</a>.
+          </p>
         ) : paymentsEnabled ? (
           <Link className="btn primary large block" href={`/checkout/${course.slug}`}>
             Buy now

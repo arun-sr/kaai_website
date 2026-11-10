@@ -53,6 +53,7 @@ export default async function AdminStudentPage({ params }: { params: Params }) {
                   {e.grantedBy ? ` by ${e.grantedBy.email}` : ""}
                   {e.note ? ` — “${e.note}”` : ""}
                   {e.status === "REVOKED" ? ` · Revoked ${when(e.revokedAt)}${e.revokedBy ? ` by ${e.revokedBy.email}` : ""}: “${e.revokeReason ?? ""}”` : ""}
+                  {e.status === "REVOKED" && e.revokeKind === "ADMIN" ? " · Can't be bought back; restore it here to give access again." : ""}
                 </p>
                 {p && (
                   <p className="muted">

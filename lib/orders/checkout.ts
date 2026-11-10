@@ -28,7 +28,7 @@ export type CheckoutResult =
   | { kind: "enrolled"; publicRef: string }
   | { kind: "error"; code: CheckoutErrorCode };
 
-export type CheckoutErrorCode = "NOT_FOUND" | "ALREADY_OWNED" | "AMOUNT_TOO_LOW" | "GATEWAY_ERROR";
+export type CheckoutErrorCode = "NOT_FOUND" | "ALREADY_OWNED" | "ACCESS_REVOKED" | "AMOUNT_TOO_LOW" | "GATEWAY_ERROR";
 
 export interface StartCheckoutInput {
   userId: string;
@@ -68,9 +68,11 @@ export async function startCheckout(input: StartCheckoutInput): Promise<Checkout
 
         const owned = await tx.enrollment.findUnique({
           where: { userId_courseId: { userId: input.userId, courseId: course.id } },
-          select: { status: true },
+          select: { status: true, revokeKind: true },
         });
         if (owned?.status === "ACTIVE") return { kind: "error", code: "ALREADY_OWNED" } as const;
+        // Access removed by staff can only be restored by staff, not bought back.
+        if (owned?.status === "REVOKED" && owned.revokeKind === "ADMIN") return { kind: "error", code: "ACCESS_REVOKED" } as const;
 
         const open = await tx.order.findMany({
           where: { userId: input.userId, status: { in: [...OPEN_STATUSES] }, items: { some: { courseId: course.id } } },

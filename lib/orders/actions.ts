@@ -27,6 +27,7 @@ export type StartCheckoutResponse =
 const MESSAGES: Record<CheckoutErrorCode, string> = {
   NOT_FOUND: "This course isn't available for purchase right now.",
   ALREADY_OWNED: "You already own this course. Find it in My Learning.",
+  ACCESS_REVOKED: "Your access to this course was removed by KAAI, so it can't be bought again. Please contact us if you think this is a mistake.",
   AMOUNT_TOO_LOW: "This course can't be bought online right now. Please contact us.",
   GATEWAY_ERROR: "We couldn't start the payment. Please try again in a moment.",
 };

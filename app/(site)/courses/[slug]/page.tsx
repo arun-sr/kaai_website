@@ -109,7 +109,8 @@ export default async function CoursePage({ params }: { params: Params }) {
     previewStatus ? Promise.resolve([]) : getRelatedCourses(course),
     user ? getEnrollment(user.id, course.id) : Promise.resolve(null),
   ]);
-  const ownership = enrollment?.status === "ACTIVE" ? "owner" : "none";
+  const ownership =
+    enrollment?.status === "ACTIVE" ? "owner" : enrollment?.status === "REVOKED" && enrollment.revokeKind === "ADMIN" ? "revoked" : "none";
   const totalDuration = formatDuration(course.totalDurationSec);
 
   return (

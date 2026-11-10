@@ -105,10 +105,27 @@ export async function grantForPaidOrder(tx: Prisma.TransactionClient, orderId: s
       await audit({ action: "enrollment.granted", entityType: "Enrollment", entityId: created.id, after: { orderId, orderItemId: item.id, via } }, tx);
     } else if (existing.orderItemId === item.id) {
       // Already granted by this order (a repeated delivery).
+    } else if (existing.status === "REVOKED" && existing.revokeKind === "ADMIN") {
+      // Staff removed this access on purpose; paying again doesn't undo that. Checkout refuses
+      // these, so this is a payment that slipped through (e.g. an order opened before the revoke).
+      await audit({ action: "order.purchase_after_revoke", entityType: "Order", entityId: orderId, after: { courseId: item.courseId, enrollmentId: existing.id } }, tx);
+      await alertAdmins(
+        {
+          title: `Payment for revoked access: ${order.publicRef}`,
+          lines: [
+            `${order.user.email} paid for “${item.titleSnapshot}”, but an admin had revoked their access (“${existing.revokeReason ?? ""}”).`,
+            "Access was not restored. Refund this order, or restore access from the student's page.",
+          ],
+          path: `/admin/orders/${orderId}`,
+          dedupeKey: `purchase-after-revoke:${orderId}:${item.courseId}`,
+        },
+        tx,
+      );
     } else if (existing.status === "REVOKED") {
+      // Revoked by a refund or chargeback: a new purchase restores it.
       await tx.enrollment.update({
         where: { id: existing.id },
-        data: { status: "ACTIVE", source: "PURCHASE", orderItemId: item.id, revokedAt: null, revokedById: null, revokeReason: null, grantedAt: new Date() },
+        data: { status: "ACTIVE", source: "PURCHASE", orderItemId: item.id, revokedAt: null, revokedById: null, revokeReason: null, revokeKind: null, grantedAt: new Date() },
       });
       await audit(
         { action: "enrollment.restored", entityType: "Enrollment", entityId: existing.id, before: { status: "REVOKED", revokeReason: existing.revokeReason }, after: { orderId, orderItemId: item.id, via } },

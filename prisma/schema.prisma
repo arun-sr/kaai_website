@@ -425,6 +425,18 @@ enum EnrollmentStatus {
   REVOKED
 }
 
+/// Why access was removed. Decides whether buying the course again restores it.
+enum RevokeKind {
+  /// Removed by staff (e.g. abuse). Only staff can restore it; purchases are refused.
+  ADMIN
+  /// Full refund. Buying again restores access.
+  REFUND
+  /// Lost dispute. Buying again restores access.
+  CHARGEBACK
+  /// The student deleted their account.
+  ACCOUNT_DELETED
+}
+
 /// Ownership of a course. References the course, never a list of lessons,
 /// so lessons published later are included automatically (PRD §13).
 model Enrollment {
@@ -446,6 +458,7 @@ model Enrollment {
   revokedById  String?
   revokedBy    User?            @relation("EnrollmentRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
   revokeReason String?
+  revokeKind   RevokeKind?
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 

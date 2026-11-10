@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { grantComplimentary, revokeEnrollment } from "@/lib/admin/enrollments";
 import { db } from "@/lib/db";
 import { deliverEmail } from "@/lib/email/outbox";
 import { startCheckout } from "@/lib/orders/checkout";
@@ -629,6 +630,41 @@ describe("refunds and disputes", () => {
     const e = await enrollmentOf(u.id, c.id);
     expect(e?.status).toBe("ACTIVE");
     expect(await db.auditLog.count({ where: { action: "enrollment.restored" } })).toBe(1);
+  });
+
+  it("access an admin revoked can't be bought back, even for a free course", async () => {
+    const { u, c, admin } = await paidOrder();
+    const e = (await enrollmentOf(u.id, c.id))!;
+    expect(await revokeEnrollment(admin.id, { enrollmentId: e.id, reason: "Shared login with others" })).toMatchObject({ ok: true });
+    expect((await enrollmentOf(u.id, c.id))?.revokeKind).toBe("ADMIN");
+    expect(await checkout(u.id)).toEqual({ kind: "error", code: "ACCESS_REVOKED" });
+
+    await db.course.update({ where: { id: c.id }, data: { pricePaise: 0 } });
+    expect(await checkout(u.id)).toEqual({ kind: "error", code: "ACCESS_REVOKED" });
+    expect((await enrollmentOf(u.id, c.id))?.status).toBe("REVOKED");
+  });
+
+  it("a payment that slips through after an admin revoke grants nothing and alerts staff", async () => {
+    const u = await student();
+    const c = await course();
+    const admin = await db.user.create({ data: { name: "Admin", email: "admin@example.com", emailVerified: true, role: "ADMIN" } });
+    // The student opens checkout; before they pay, an admin revokes access they had been given.
+    const before = await payable(u.id);
+    await db.enrollment.create({ data: { userId: u.id, courseId: c.id, source: "COMPLIMENTARY", status: "REVOKED", revokedAt: new Date(), revokedById: admin.id, revokeReason: "abuse", revokeKind: "ADMIN" } });
+    await deliver(rzp.webhook("payment.captured", { payment: rzp.pay(before.gatewayOrderId) }));
+
+    expect((await enrollmentOf(u.id, c.id))?.status).toBe("REVOKED");
+    expect((await db.order.findUniqueOrThrow({ where: { publicRef: before.publicRef } })).status).toBe("PAID");
+    expect(await db.auditLog.count({ where: { action: "order.purchase_after_revoke" } })).toBe(1);
+    expect(await db.emailOutbox.count({ where: { template: "admin_alert", dedupeKey: { startsWith: "alert:purchase-after-revoke:" } } })).toBe(1);
+  });
+
+  it("an admin can still restore access they revoked", async () => {
+    const { u, c, admin } = await paidOrder();
+    const e = (await enrollmentOf(u.id, c.id))!;
+    await revokeEnrollment(admin.id, { enrollmentId: e.id, reason: "Shared login with others" });
+    expect(await grantComplimentary(admin.id, { userId: u.id, courseId: c.id, reason: "Appeal accepted" })).toMatchObject({ ok: true });
+    expect(await enrollmentOf(u.id, c.id)).toMatchObject({ status: "ACTIVE", revokeKind: null });
   });
 });
 

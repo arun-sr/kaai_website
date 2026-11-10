@@ -31,7 +31,7 @@ export async function grantComplimentary(actorId: string, input: { userId: strin
     const e = existing
       ? await tx.enrollment.update({
           where: { id: existing.id },
-          data: { status: "ACTIVE", source: "ADMIN_RESTORE", grantedById: actorId, grantedAt: new Date(), note: r.data, revokedAt: null, revokedById: null, revokeReason: null },
+          data: { status: "ACTIVE", source: "ADMIN_RESTORE", grantedById: actorId, grantedAt: new Date(), note: r.data, revokedAt: null, revokedById: null, revokeReason: null, revokeKind: null },
         })
       : await tx.enrollment.create({ data: { userId: user.id, courseId: course.id, source: "COMPLIMENTARY", grantedById: actorId, note: r.data } });
     await audit(
@@ -40,7 +40,7 @@ export async function grantComplimentary(actorId: string, input: { userId: strin
         action: existing ? "enrollment.restored" : "enrollment.complimentary",
         entityType: "Enrollment",
         entityId: e.id,
-        before: existing ? { status: existing.status, revokeReason: existing.revokeReason } : undefined,
+        before: existing ? { status: existing.status, revokeReason: existing.revokeReason, revokeKind: existing.revokeKind } : undefined,
         after: { userId: user.id, courseId: course.id, reason: r.data },
       },
       tx,
@@ -67,9 +67,9 @@ export async function revokeEnrollment(actorId: string, input: { enrollmentId: s
   if (!e) return fail("Enrollment not found.");
   if (e.status === "REVOKED") return fail("Access was already revoked.");
   await db.$transaction(async (tx) => {
-    await tx.enrollment.update({ where: { id: e.id }, data: { status: "REVOKED", revokedAt: new Date(), revokedById: actorId, revokeReason: r.data } });
+    await tx.enrollment.update({ where: { id: e.id }, data: { status: "REVOKED", revokedAt: new Date(), revokedById: actorId, revokeReason: r.data, revokeKind: "ADMIN" } });
     await audit({ actorId, action: "enrollment.revoked", entityType: "Enrollment", entityId: e.id, before: { status: "ACTIVE", source: e.source }, after: { reason: r.data } }, tx);
   });
-  return ok(`Access to “${e.course.title}” revoked. Progress is kept in case access is restored.`);
+  return ok(`Access to “${e.course.title}” revoked. The student can't buy it back; only an admin can restore it. Progress is kept.`);
 }
 

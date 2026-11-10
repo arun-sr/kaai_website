@@ -127,14 +127,14 @@ export async function issueRefund(input: {
   return { ok: true, refundRecordId: record.id, status: refund.status };
 }
 
-async function revokeForOrder(tx: Prisma.TransactionClient, orderId: string, reason: string, actorId: string | null) {
+async function revokeForOrder(tx: Prisma.TransactionClient, orderId: string, reason: "refund" | "chargeback", actorId: string | null) {
   const items = await tx.orderItem.findMany({ where: { orderId }, select: { id: true, enrollment: true } });
   for (const item of items) {
     const e = item.enrollment;
     if (!e || e.status !== "ACTIVE") continue;
     await tx.enrollment.update({
       where: { id: e.id },
-      data: { status: "REVOKED", revokedAt: new Date(), revokedById: actorId, revokeReason: reason },
+      data: { status: "REVOKED", revokedAt: new Date(), revokedById: actorId, revokeReason: reason, revokeKind: reason === "refund" ? "REFUND" : "CHARGEBACK" },
     });
     await audit({ actorId, action: "enrollment.revoked", entityType: "Enrollment", entityId: e.id, before: { status: "ACTIVE" }, after: { reason, orderId } }, tx);
   }

@@ -23,6 +23,8 @@ export default async function CheckoutPage({ params }: { params: Params }) {
 
   const enrollment = await getEnrollment(user.id, course.id);
   if (enrollment?.status === "ACTIVE") redirect("/dashboard");
+  // Access removed by staff can't be bought back; the course page explains why.
+  if (enrollment?.status === "REVOKED" && enrollment.revokeKind === "ADMIN") redirect(`/courses/${course.slug}`);
 
   const tax = taxConfigFromEnv();
   const totals = calculateTotals(course.pricePaise, tax);

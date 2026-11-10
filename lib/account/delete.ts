@@ -41,7 +41,7 @@ export async function deleteAccount(userId: string, now = new Date()): Promise<D
     await tx.order.updateMany({ where: { userId: user.id, status: { in: ["CREATED", "ATTEMPTED"] } }, data: { status: "EXPIRED" } });
     await tx.enrollment.updateMany({
       where: { userId: user.id, status: "ACTIVE" },
-      data: { status: "REVOKED", revokedAt: now, revokeReason: "Account deleted by the student" },
+      data: { status: "REVOKED", revokedAt: now, revokeReason: "Account deleted by the student", revokeKind: "ACCOUNT_DELETED" },
     });
     await tx.lessonProgress.deleteMany({ where: { userId: user.id } });
     await tx.courseProgress.deleteMany({ where: { userId: user.id } });
