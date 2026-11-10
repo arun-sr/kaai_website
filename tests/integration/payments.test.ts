@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { deliverEmail } from "@/lib/email/outbox";
 import { startCheckout } from "@/lib/orders/checkout";
 import { confirmCheckoutPayment } from "@/lib/orders/confirm";
-import { reconcileOrder, reconcilePendingOrders } from "@/lib/orders/reconcile";
+import { reconcileOrder, reconcilePaidRefunds, reconcilePendingOrders } from "@/lib/orders/reconcile";
+import { requestRefund } from "@/lib/orders/refund-requests";
 import { issueRefund, recordRefundRequest } from "@/lib/orders/refunds";
 import { GatewayError } from "@/lib/payments/gateway";
 import { handleRazorpayWebhook, retryWebhookEvents } from "@/lib/payments/webhook";
@@ -89,8 +90,11 @@ describe("checkout: server-side pricing and order creation", () => {
     await course();
     const [a, b] = await Promise.all([payable(u.id), payable(u.id)]);
     expect(a.publicRef).toBe(b.publicRef);
+    expect(a.gatewayOrderId).toBe(b.gatewayOrderId);
     expect(await db.order.count()).toBe(1);
-    expect(rzp.orders.size).toBe(1);
+    // If the clicks overlap, the second may create a Razorpay order that never gets attached:
+    // it's unpaid and never shown to the student, and Razorpay expires it.
+    expect(rzp.orders.size).toBeLessThanOrEqual(2);
   });
 
   it("a price change closes the open order and creates a new one at the new price", async () => {
@@ -492,12 +496,23 @@ describe("refunds and disputes", () => {
   it("two refunds at once can't together exceed the amount paid", async () => {
     const { order, admin } = await paidOrder();
     const amount = Math.ceil(order.totalPaise * 0.6);
+    // A slow gateway makes the two submits overlap every time.
+    const real = rzp.gateway;
+    const slow = Object.assign(Object.create(real) as typeof real, {
+      refundPayment: async (input: Parameters<typeof real.refundPayment>[0]) => {
+        await new Promise((r) => setTimeout(r, 300));
+        return real.refundPayment(input);
+      },
+    });
     const results = await Promise.all([
-      issueRefund({ orderId: order.id, amountPaise: amount, reason: "double submit", actorId: admin.id, gateway: rzp.gateway }),
-      issueRefund({ orderId: order.id, amountPaise: amount, reason: "double submit", actorId: admin.id, gateway: rzp.gateway }),
+      issueRefund({ orderId: order.id, amountPaise: amount, reason: "double submit", actorId: admin.id, gateway: slow }),
+      issueRefund({ orderId: order.id, amountPaise: amount, reason: "double submit", actorId: admin.id, gateway: slow }),
     ]);
-    expect(results.filter((r) => r.ok)).toHaveLength(1);
-    expect(results.filter((r) => !r.ok)).toEqual([{ ok: false, code: "AMOUNT_INVALID" }]);
+    // Either the second is refused, or it reuses the first's record and idempotency key.
+    // Both ways, only one refund exists at the gateway and in the database.
+    for (const r of results) expect(r.ok || r.code === "AMOUNT_INVALID").toBe(true);
+    expect(await db.refundRecord.count({ where: { orderId: order.id, kind: "CONFIRMED" } })).toBe(1);
+    expect(rzp.refunds.size).toBe(1);
   });
 
   it("refuses to refund more than was paid", async () => {
@@ -531,6 +546,76 @@ describe("refunds and disputes", () => {
     await deliver(rzp.webhook("payment.dispute.created", { dispute, payment }));
     await deliver(rzp.webhook("payment.dispute.won", { dispute: { ...dispute, status: "won" }, payment }));
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PAID");
+  });
+
+  it("a won dispute after a partial refund returns the order to PARTIALLY_REFUNDED", async () => {
+    const { order, payment, admin } = await paidOrder();
+    rzp.refundStatus = "processed";
+    await issueRefund({ orderId: order.id, amountPaise: 10_000, reason: "goodwill", actorId: admin.id, gateway: rzp.gateway });
+    const dispute = { id: "disp_3", entity: "dispute", amount: order.totalPaise, status: "open", payment_id: payment.id };
+    await deliver(rzp.webhook("payment.dispute.created", { dispute, payment }));
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("DISPUTED");
+    await deliver(rzp.webhook("payment.dispute.won", { dispute: { ...dispute, status: "won" }, payment }));
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PARTIALLY_REFUNDED");
+  });
+
+  it("a refund processed during an open dispute keeps the order DISPUTED", async () => {
+    const { order, payment } = await paidOrder();
+    const dispute = { id: "disp_4", entity: "dispute", amount: order.totalPaise, status: "open", payment_id: payment.id };
+    await deliver(rzp.webhook("payment.dispute.created", { dispute, payment }));
+    rzp.applyRefundToPayment(String(payment.id), 20_000);
+    await deliver(rzp.webhook("refund.processed", { refund: { id: "rfnd_d", amount: 20_000, payment_id: payment.id, status: "processed" }, payment: rzp.payments.get(String(payment.id))! }));
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("DISPUTED");
+  });
+
+  it("a lost dispute without an amount is treated as a full chargeback", async () => {
+    const { u, c, order, payment } = await paidOrder();
+    const dispute = { id: "disp_5", entity: "dispute", amount: 0, status: "lost", payment_id: payment.id };
+    const res = await deliver(rzp.webhook("payment.dispute.lost", { dispute, payment }));
+    expect(res.body).toMatchObject({ ok: true, status: "PROCESSED" });
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("REFUNDED");
+    expect((await enrollmentOf(u.id, c.id))?.status).toBe("REVOKED");
+  });
+
+  it("a dashboard refund never binds to an admin refund that's still in flight", async () => {
+    const { order, payment, admin } = await paidOrder();
+    // An admin refund whose outcome is unknown (record APPROVED, no gateway id yet).
+    const pending = await db.refundRecord.create({ data: { orderId: order.id, kind: "CONFIRMED", status: "APPROVED", amountPaise: 30_000, reason: "admin" } });
+    rzp.applyRefundToPayment(String(payment.id), 30_000);
+    await deliver(rzp.webhook("refund.processed", { refund: { id: "rfnd_dash", amount: 30_000, payment_id: payment.id, status: "processed" }, payment: rzp.payments.get(String(payment.id))! }));
+    expect((await db.refundRecord.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe("APPROVED");
+    expect(await db.refundRecord.count({ where: { orderId: order.id, kind: "CONFIRMED", status: "PROCESSED" } })).toBe(1);
+
+    // The admin refund's own webhook carries its record id in the notes, and matches it.
+    await deliver(rzp.webhook("refund.processed", { refund: { id: "rfnd_admin", amount: 30_000, payment_id: payment.id, status: "processed", notes: { refund_record: pending.id } }, payment: rzp.payments.get(String(payment.id))! }));
+    expect(await db.refundRecord.findUniqueOrThrow({ where: { id: pending.id } })).toMatchObject({ status: "PROCESSED", gatewayRefundId: "rfnd_admin" });
+    void admin;
+  });
+
+  it("the daily check applies a refund whose webhook never arrived", async () => {
+    const { u, c, order, payment } = await paidOrder();
+    rzp.applyRefundToPayment(String(payment.id), order.totalPaise);
+    rzp.refunds.set("rfnd_lost", { id: "rfnd_lost", entity: "refund", amount: order.totalPaise, payment_id: payment.id, status: "processed" });
+    expect(await reconcilePaidRefunds(rzp.gateway)).toMatchObject({ applied: 1, errors: 0 });
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("REFUNDED");
+    expect((await enrollmentOf(u.id, c.id))?.status).toBe("REVOKED");
+    // Running it again changes nothing.
+    expect(await reconcilePaidRefunds(rzp.gateway)).toMatchObject({ applied: 0 });
+  });
+
+  it("refund requests are refused for free orders and can't be opened twice at once", async () => {
+    const { u, order } = await paidOrder();
+    const results = await Promise.all([requestRefund(u.id, order.publicRef, ""), requestRefund(u.id, order.publicRef, "")]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(await db.refundRecord.count({ where: { kind: "REQUEST" } })).toBe(1);
+
+    await course({ slug: "free", pricePaise: 0 });
+    const free = await checkout(u.id, "free");
+    expect(free.kind).toBe("enrolled");
+    const freeRef = (free as { publicRef: string }).publicRef;
+    expect(await requestRefund(u.id, freeRef, "")).toMatchObject({ ok: false });
+    const freeOrder = await db.order.findUniqueOrThrow({ where: { publicRef: freeRef } });
+    expect(await recordRefundRequest({ orderId: freeOrder.id, userId: u.id, reason: "x" })).toBeNull();
   });
 
   it("buying again after a refund restores access through the new order", async () => {

@@ -10,6 +10,9 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # prisma.config.ts reads DATABASE_URL; generating the client doesn't connect, so a placeholder is fine at build time.
 ARG DATABASE_URL=postgresql://build:build@localhost:5432/build
 ENV DATABASE_URL=${DATABASE_URL}
+# Bunny pull-zone host for course thumbnails (e.g. kaai.b-cdn.net); baked into the build.
+ARG IMAGE_CDN_HOST=
+ENV IMAGE_CDN_HOST=${IMAGE_CDN_HOST}
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
 COPY prisma.config.ts ./

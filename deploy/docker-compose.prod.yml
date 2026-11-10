@@ -28,7 +28,7 @@ services:
   # Applies pending migrations, then exits. Never deletes data (migrate deploy, not reset).
   migrate:
     <<: *app-env
-    build: { context: .., target: build }
+    build: { context: .., target: build, args: { IMAGE_CDN_HOST: "${IMAGE_CDN_HOST:-}" } }
     command: ["npx", "prisma", "migrate", "deploy"]
     depends_on:
       db: { condition: service_healthy }
@@ -36,7 +36,7 @@ services:
 
   app:
     <<: *app-env
-    build: { context: .., target: runner }
+    build: { context: .., target: runner, args: { IMAGE_CDN_HOST: "${IMAGE_CDN_HOST:-}" } }
     image: kaai-platform:latest
     restart: unless-stopped
     depends_on:
@@ -50,6 +50,7 @@ services:
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:-www.keralaaiacademy.com}
       APEX_DOMAIN: ${APEX_DOMAIN:-keralaaiacademy.com}
+      ACME_EMAIL: ${ACME_EMAIL:-info@keralaaiacademy.com}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -64,7 +65,15 @@ services:
       CRON_SECRET: ${CRON_SECRET:?set CRON_SECRET in deploy/.env.production}
     volumes:
       - ./crontab:/etc/crontabs/root:ro
-    command: ["sh", "-c", "apk add --no-cache curl >/dev/null && crond -f -l 8"]
+    # Keeps retrying the curl install if the package mirror is down, instead of exiting.
+    # The secret goes into a header file so it never appears in a process list.
+    command:
+      - sh
+      - -c
+      - >-
+        until apk add --no-cache curl >/dev/null; do echo 'cron: apk add failed, retrying' >&2; sleep 30; done;
+        umask 077; printf 'Authorization: Bearer %s\n' "$$CRON_SECRET" > /run/cron-auth;
+        exec crond -f -l 8
     depends_on: [app]
 
   # Nightly compressed database dumps into deploy/backups, keeping the last 14.
@@ -94,7 +103,7 @@ services:
   #   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production run --rm tools npm run admin:create -- --email you@example.com
   tools:
     <<: *app-env
-    build: { context: .., target: build }
+    build: { context: .., target: build, args: { IMAGE_CDN_HOST: "${IMAGE_CDN_HOST:-}" } }
     profiles: ["tools"]
     depends_on:
       db: { condition: service_healthy }

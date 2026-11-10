@@ -1,7 +1,17 @@
 import Image from "next/image";
 
-/** Hosts next/image is allowed to optimise (see next.config.ts images.remotePatterns). */
-const OPTIMISABLE = /^(\/|https:\/\/[a-z0-9-]+\.b-cdn\.net\/)/i;
+/** Site paths and the one CDN host next/image is allowed to optimise (next.config.ts images). */
+const CDN_HOST = process.env.IMAGE_CDN_HOST ?? "";
+function optimisable(src: string): boolean {
+  if (src.startsWith("/") && !src.startsWith("//")) return true;
+  if (!CDN_HOST) return false;
+  try {
+    const u = new URL(src);
+    return u.protocol === "https:" && u.hostname === CDN_HOST;
+  } catch {
+    return false;
+  }
+}
 
 interface Props {
   src: string | null;
@@ -20,7 +30,7 @@ export function CourseThumb({ src, title, priority, sizes = "(max-width: 768px) 
       </div>
     );
   }
-  if (OPTIMISABLE.test(src)) {
+  if (optimisable(src)) {
     return (
       <Image
         src={src}

@@ -47,7 +47,7 @@ export const PAID_LIKE = ["PAID", "REFUNDED", "PARTIALLY_REFUNDED", "DISPUTED"] 
 export async function lockOrderByGatewayId(tx: Prisma.TransactionClient, gatewayOrderId: string) {
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Order" WHERE "gatewayOrderId" = ${gatewayOrderId} FOR UPDATE`;
   if (!rows[0]) return null;
-  return tx.order.findUniqueOrThrow({ where: { id: rows[0].id }, include: { items: true, user: { select: { id: true, name: true, email: true } } } });
+  return tx.order.findUniqueOrThrow({ where: { id: rows[0].id }, include: { items: true, user: { select: { id: true, name: true, email: true, deletedAt: true } } } });
 }
 
 export async function recordTransaction(tx: Prisma.TransactionClient, orderId: string, payment: GatewayPayment) {
@@ -217,6 +217,23 @@ export async function applyPayment(payment: GatewayPayment, source: "checkout" |
       if (payment.status === "refunded") {
         // Refunded before we ever saw the capture: record it, but don't grant access.
         return { outcome: "failed", ...ref };
+      }
+
+      // The student deleted their account before this payment landed: keep the money record,
+      // grant nothing, and ask staff to refund it.
+      if (order.user.deletedAt) {
+        await tx.order.update({ where: { id: order.id }, data: { status: "PAID", paidAt: new Date() } });
+        await audit({ action: "payment.after_deletion", entityType: "Order", entityId: order.id, after: { paymentId: payment.id, source } }, tx);
+        await alertAdmins(
+          {
+            title: `Payment from a deleted account: ${order.publicRef}`,
+            lines: [`Razorpay payment ${payment.id} was captured after the student deleted their account. No access was granted.`, "Refund it from the order page."],
+            path: `/admin/orders/${order.id}`,
+            dedupeKey: `after-deletion:${payment.id}`,
+          },
+          tx,
+        );
+        return { outcome: "paid", ...ref };
       }
 
       // CREATED, ATTEMPTED, EXPIRED or FAILED orders are all completed by a real capture.

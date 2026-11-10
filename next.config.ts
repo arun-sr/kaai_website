@@ -24,7 +24,15 @@ const cspReportOnly = [
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
+  // Violations are logged server-side (app/api/csp-report), so there's data before enforcing.
+  "report-uri /api/csp-report",
 ].join("; ");
+
+/**
+ * The one Bunny pull-zone host next/image may optimise, e.g. "kaai.b-cdn.net". A wildcard
+ * would let anyone use our optimiser to proxy images from any Bunny customer. Read at build time.
+ */
+const imageCdnHost = process.env.IMAGE_CDN_HOST?.trim() || null;
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -40,9 +48,11 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   output: "standalone",
+  // Lets components/CourseThumb.tsx know which host next/image accepts.
+  env: { IMAGE_CDN_HOST: imageCdnHost ?? "" },
   images: {
     // Course thumbnails are served from Bunny's CDN (Phase 6).
-    remotePatterns: [{ protocol: "https", hostname: "*.b-cdn.net" }],
+    remotePatterns: imageCdnHost ? [{ protocol: "https", hostname: imageCdnHost }] : [],
   },
   experimental: {
     // Admins upload lesson downloads (max 50 MB, checked again in lib/admin/curriculum.ts).

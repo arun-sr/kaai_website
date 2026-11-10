@@ -85,6 +85,7 @@ export async function signInAction(_prev: FormState, form: FormData): Promise<Fo
   const h = await headers();
   const limit = await hitRateLimits([
     { key: `sign-in:ip:${clientIp(h)}`, rule: AUTH_LIMITS.signInPerIp },
+    { key: `sign-in:email-ip:${parsed.data.email}:${clientIp(h)}`, rule: AUTH_LIMITS.signInPerEmailAndIp },
     { key: `sign-in:email:${parsed.data.email}`, rule: AUTH_LIMITS.signInPerEmail },
   ]);
   if (!limit.allowed) return error(rateLimitedMessage(limit.retryAfterSec), { values });

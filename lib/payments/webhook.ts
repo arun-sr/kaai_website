@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma, WebhookEvent } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { alertAdmins } from "@/lib/email/alerts";
 import { applyPayment } from "@/lib/orders/fulfil";
 import { applyDispute, applyRefund } from "@/lib/orders/refunds";
 import type { PaymentGateway } from "./gateway";
@@ -77,6 +78,19 @@ export async function processStoredEvent(event: WebhookEvent): Promise<WebhookEv
       where: { id: event.id },
       data: { status: "FAILED", attempts: { increment: 1 }, error: (err instanceof Error ? err.message : String(err)).slice(0, 1000) },
     });
+    if (event.attempts + 1 >= MAX_EVENT_ATTEMPTS) {
+      // No more automatic retries: a person has to look, or a payment or refund is lost.
+      await alertAdmins({
+        title: `Razorpay event failed permanently: ${event.eventType}`,
+        lines: [
+          `Event ${event.eventId} failed ${event.attempts + 1} times and won't be retried.`,
+          `Last error: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}`,
+          "Check the order in Razorpay and reconcile it from the admin dashboard.",
+        ],
+        path: "/admin/orders",
+        dedupeKey: `webhook-exhausted:${event.id}`,
+      }).catch((e) => console.error("webhook: could not queue the alert", e));
+    }
     return "FAILED";
   }
 }

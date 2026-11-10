@@ -10,7 +10,7 @@ export default async function AdminAuditPage({ searchParams }: { searchParams: S
   const sp = await searchParams;
   const entityType = typeof sp.entity === "string" && ENTITY_TYPES.includes(sp.entity) ? sp.entity : undefined;
   const action = typeof sp.action === "string" && /^[a-z_.]{1,60}$/.test(sp.action) ? sp.action : undefined;
-  const page = Math.max(1, Math.min(10_000, Number(sp.page) || 1));
+  const page = Math.max(1, Math.min(10_000, Math.floor(Number(sp.page)) || 1));
   const { rows, total, pageCount } = await listAuditLog({ entityType, action, page });
 
   return (

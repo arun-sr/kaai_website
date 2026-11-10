@@ -27,6 +27,9 @@ export async function setCompletedAction(lessonId: string, completed: boolean): 
   if (typeof lessonId !== "string" || !ID.test(lessonId) || typeof completed !== "boolean") return { ok: false };
   const user = await getCurrentUser();
   if (!user) return { ok: false };
+  // Each call revalidates cached pages, so keep a script from hammering it.
+  const limit = await hitRateLimit(`complete:user:${user.id}`, { limit: 30, windowSec: 60 });
+  if (!limit.allowed) return { ok: false };
   const lesson = await ownedLesson(user.id, lessonId);
   if (!lesson) return { ok: false };
   await setLessonCompleted(user.id, lesson, completed);

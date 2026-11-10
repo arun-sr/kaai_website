@@ -25,9 +25,9 @@ async function watchedPercent(userId: string, courseIds: string[]): Promise<numb
 export async function refundEligibility(userId: string, orderRef: string, now = new Date()) {
   const order = await db.order.findFirst({
     where: { publicRef: orderRef, userId },
-    select: { id: true, status: true, paidAt: true, items: { select: { courseId: true } }, refunds: { where: { kind: "REQUEST", status: "OPEN" }, select: { createdAt: true } } },
+    select: { id: true, status: true, paidAt: true, totalPaise: true, items: { select: { courseId: true } }, refunds: { where: { kind: "REQUEST", status: "OPEN" }, select: { createdAt: true } } },
   });
-  if (!order || !order.paidAt || !["PAID", "PARTIALLY_REFUNDED"].includes(order.status)) return null;
+  if (!order || !order.paidAt || order.totalPaise <= 0 || !["PAID", "PARTIALLY_REFUNDED"].includes(order.status)) return null;
   const percent = await watchedPercent(userId, order.items.map((i) => i.courseId));
   return {
     orderId: order.id,
@@ -47,7 +47,10 @@ export async function requestRefund(userId: string, orderRef: string, reasonInpu
 
   const order = await db.order.findUniqueOrThrow({ where: { id: eligibility.orderId }, include: { user: { select: { name: true, email: true } } } });
   let ackId: string | null = null;
-  await db.$transaction(async (tx) => {
+  const created = await db.$transaction(async (tx) => {
+    // Lock the order and re-check, so a double submit can't open two requests.
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${order.id} FOR UPDATE`;
+    if (await tx.refundRecord.findFirst({ where: { orderId: order.id, kind: "REQUEST", status: "OPEN" }, select: { id: true } })) return false;
     const record = await tx.refundRecord.create({
       data: { orderId: order.id, kind: "REQUEST", status: "OPEN", amountPaise: order.totalPaise, reason: reason.data || null, accessAction: "NONE" },
     });
@@ -79,7 +82,9 @@ export async function requestRefund(userId: string, orderRef: string, reasonInpu
       },
       tx,
     );
+    return true;
   });
+  if (!created) return { ok: false, message: "You've already asked for a refund on this order. We'll be in touch." };
   if (ackId) deliverSoon(ackId);
   return { ok: true, withinPolicy: eligibility.withinPolicy };
 }

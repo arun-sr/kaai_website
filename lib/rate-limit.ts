@@ -52,7 +52,13 @@ export async function pruneRateLimits(olderThanSec = 24 * 3600, now = new Date()
 
 export const AUTH_LIMITS = {
   signInPerIp: { limit: 20, windowSec: 15 * 60 },
-  signInPerEmail: { limit: 5, windowSec: 15 * 60 },
+  /** Guessing one account's password from one place. */
+  signInPerEmailAndIp: { limit: 5, windowSec: 15 * 60 },
+  /**
+   * Guessing one account's password from many places. Kept well above the per-IP limit so a
+   * stranger can't lock the real owner out with a handful of wrong passwords.
+   */
+  signInPerEmail: { limit: 30, windowSec: 15 * 60 },
   signUpPerIp: { limit: 5, windowSec: 60 * 60 },
   recoveryPerIp: { limit: 10, windowSec: 60 * 60 },
   recoveryPerEmail: { limit: 3, windowSec: 60 * 60 },

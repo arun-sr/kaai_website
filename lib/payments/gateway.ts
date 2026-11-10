@@ -34,6 +34,8 @@ export interface GatewayRefund {
   paymentId: string;
   amountPaise: number;
   status: "pending" | "processed" | "failed";
+  /** Our RefundRecord id, sent in the refund's notes when we issued it (null for dashboard refunds). */
+  recordId: string | null;
 }
 
 export interface CreateOrderInput {
@@ -56,6 +58,8 @@ export interface PaymentGateway {
   fetchPayment(paymentId: string): Promise<GatewayPayment>;
   fetchOrderPayments(orderId: string): Promise<GatewayPayment[]>;
   capturePayment(paymentId: string, amountPaise: number, currency: string): Promise<GatewayPayment>;
+  /** Every refund made against a payment, including ones made in the provider's dashboard. */
+  fetchPaymentRefunds(paymentId: string): Promise<GatewayRefund[]>;
   /** `idempotencyKey` makes retries of the same refund safe. */
   refundPayment(input: { paymentId: string; amountPaise: number; idempotencyKey: string; notes?: Record<string, string> }): Promise<GatewayRefund>;
 }

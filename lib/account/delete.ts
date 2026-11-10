@@ -33,6 +33,12 @@ export async function deleteAccount(userId: string, now = new Date()): Promise<D
     });
     await tx.session.deleteMany({ where: { userId: user.id } });
     await tx.account.deleteMany({ where: { userId: user.id } });
+    // Outstanding password-reset links store the user id as their value; a link used after
+    // deletion would otherwise put a password back on the anonymised account.
+    await tx.verification.deleteMany({ where: { value: user.id } });
+    // Unpaid orders can't be completed any more. A payment that still lands on one is
+    // caught in applyPayment and flagged for a refund instead of granting access.
+    await tx.order.updateMany({ where: { userId: user.id, status: { in: ["CREATED", "ATTEMPTED"] } }, data: { status: "EXPIRED" } });
     await tx.enrollment.updateMany({
       where: { userId: user.id, status: "ACTIVE" },
       data: { status: "REVOKED", revokedAt: now, revokeReason: "Account deleted by the student" },

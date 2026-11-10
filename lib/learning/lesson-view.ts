@@ -87,8 +87,9 @@ export async function getLessonView(
     : null;
   const isOwner = enrollment?.status === "ACTIVE";
 
-  // A draft course is invisible to everyone except admins and (complimentary) owners.
-  if (course.status === "DRAFT" && !isAdmin && !isOwner) return null;
+  // Only published courses are open to visitors. Draft, unpublished and archived ones are
+  // visible only to admins and to students who own them (owners keep access by policy).
+  if (course.status !== "PUBLISHED" && !isAdmin && !isOwner) return null;
 
   const lesson = await db.lesson.findFirst({
     where: { id: lessonId, module: { courseId: course.id } },

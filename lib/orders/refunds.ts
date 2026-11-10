@@ -22,10 +22,16 @@ import { lockOrderByGatewayId, recordTransaction } from "./fulfil";
 
 const REFUNDABLE = ["PAID", "PARTIALLY_REFUNDED"] as const;
 
+function statusForRefunded(totalPaise: number, refundedPaise: number) {
+  if (refundedPaise <= 0) return "PAID" as const;
+  return refundedPaise >= totalPaise ? ("REFUNDED" as const) : ("PARTIALLY_REFUNDED" as const);
+}
+
 /** Record a customer's refund request. No access change. */
 export async function recordRefundRequest(input: { orderId: string; userId: string; reason: string }) {
   const order = await db.order.findFirst({ where: { id: input.orderId, userId: input.userId }, select: { id: true, totalPaise: true, status: true } });
-  if (!order || !(REFUNDABLE as readonly string[]).includes(order.status)) return null;
+  // Free orders have nothing to refund (and a zero-amount record would break the amount check).
+  if (!order || order.totalPaise <= 0 || !(REFUNDABLE as readonly string[]).includes(order.status)) return null;
   const record = await db.refundRecord.create({
     data: { orderId: order.id, kind: "REQUEST", status: "OPEN", amountPaise: order.totalPaise, reason: input.reason.slice(0, 1000), accessAction: "NONE" },
   });
@@ -144,10 +150,12 @@ export async function applyRefund(refund: GatewayRefund, payment: GatewayPayment
     if (!order) return "unknown_order" as const;
     await recordTransaction(tx, order.id, payment);
 
-    // Match the record we created when issuing, or create one for refunds made in the Razorpay dashboard.
+    // Match the record we created when issuing (by gateway id, or by the record id we put in
+    // the refund's notes), or create one for refunds made in the Razorpay dashboard. Never
+    // match by amount: that could bind a dashboard refund to an admin refund still in flight.
     let record =
       (await tx.refundRecord.findUnique({ where: { gatewayRefundId: refund.id } })) ??
-      (await tx.refundRecord.findFirst({ where: { orderId: order.id, kind: "CONFIRMED", status: "APPROVED", gatewayRefundId: null, amountPaise: refund.amountPaise } }));
+      (refund.recordId ? await tx.refundRecord.findFirst({ where: { id: refund.recordId, orderId: order.id, kind: "CONFIRMED" } }) : null);
     if (record?.status === "PROCESSED" || (record?.status === "FAILED" && refund.status === "failed")) return "duplicate" as const;
     if (!record) {
       record = await tx.refundRecord.create({
@@ -170,7 +178,8 @@ export async function applyRefund(refund: GatewayRefund, payment: GatewayPayment
     const refundedTotal = Math.min(processed._sum.amountPaise ?? 0, order.totalPaise);
     const action = accessActionForRefund(order.totalPaise, refundedTotal);
 
-    await tx.order.update({ where: { id: order.id }, data: { status: refundedTotal >= order.totalPaise ? "REFUNDED" : "PARTIALLY_REFUNDED" } });
+    // An open dispute keeps the order DISPUTED; its outcome recomputes the status from the refunds.
+    if (order.status !== "DISPUTED") await tx.order.update({ where: { id: order.id }, data: { status: statusForRefunded(order.totalPaise, refundedTotal) } });
     await tx.refundRecord.update({ where: { id: record.id }, data: { accessAction: action } });
     await audit(
       { actorId, action: "refund.processed", entityType: "Order", entityId: order.id, before: { status: order.status }, after: { gatewayRefundId: refund.id, amountPaise: refund.amountPaise, refundedTotal, accessAction: action } },
@@ -232,7 +241,11 @@ export async function applyDispute(event: string, dispute: GatewayDispute, payme
     }
 
     if (kind === "won" || kind === "closed") {
-      if (order.status === "DISPUTED") await tx.order.update({ where: { id: order.id }, data: { status: "PAID" } });
+      if (order.status === "DISPUTED") {
+        // Back to what the refunds say, not always PAID: the order may have been partly refunded first.
+        const processed = await tx.refundRecord.aggregate({ where: { orderId: order.id, kind: "CONFIRMED", status: "PROCESSED" }, _sum: { amountPaise: true } });
+        await tx.order.update({ where: { id: order.id }, data: { status: statusForRefunded(order.totalPaise, processed._sum.amountPaise ?? 0) } });
+      }
       await audit({ action: `dispute.${kind}`, entityType: "Order", entityId: order.id, after: { disputeId: dispute.id } }, tx);
       return "applied" as const;
     }
@@ -242,13 +255,14 @@ export async function applyDispute(event: string, dispute: GatewayDispute, payme
       const existing = await tx.refundRecord.findUnique({ where: { gatewayRefundId: key } });
       if (!existing) {
         await tx.refundRecord.create({
-          data: { orderId: order.id, kind: "CONFIRMED", status: "PROCESSED", amountPaise: Math.min(dispute.amountPaise, order.totalPaise), gatewayRefundId: key, reason: "Chargeback (dispute lost)" },
+          // A chargeback without a usable amount is treated as the full order amount.
+          data: { orderId: order.id, kind: "CONFIRMED", status: "PROCESSED", amountPaise: dispute.amountPaise > 0 ? Math.min(dispute.amountPaise, order.totalPaise) : order.totalPaise, gatewayRefundId: key, reason: "Chargeback (dispute lost)" },
         });
       }
       const processed = await tx.refundRecord.aggregate({ where: { orderId: order.id, kind: "CONFIRMED", status: "PROCESSED" }, _sum: { amountPaise: true } });
       const refundedTotal = Math.min(processed._sum.amountPaise ?? 0, order.totalPaise);
       const action = accessActionForRefund(order.totalPaise, refundedTotal);
-      await tx.order.update({ where: { id: order.id }, data: { status: refundedTotal >= order.totalPaise ? "REFUNDED" : "PARTIALLY_REFUNDED" } });
+      await tx.order.update({ where: { id: order.id }, data: { status: statusForRefunded(order.totalPaise, refundedTotal) } });
       await audit({ action: "dispute.lost", entityType: "Order", entityId: order.id, after: { disputeId: dispute.id, refundedTotal, accessAction: action } }, tx);
       if (action === "REVOKE") await revokeForOrder(tx, order.id, "chargeback", null);
       return "applied" as const;

@@ -9,7 +9,7 @@ export default async function AdminStudentsPage({ searchParams }: { searchParams
   await requireAdmin();
   const sp = await searchParams;
   const q = typeof sp.q === "string" && sp.q.trim() ? sp.q.trim().slice(0, 120) : undefined;
-  const page = Math.max(1, Math.min(10_000, Number(sp.page) || 1));
+  const page = Math.max(1, Math.min(10_000, Math.floor(Number(sp.page)) || 1));
   const { rows, total, pageCount } = await listStudents(q, page);
 
   return (

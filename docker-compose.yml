@@ -10,7 +10,8 @@ services:
       POSTGRES_PASSWORD: kaai_local_dev
       POSTGRES_DB: kaai
     ports:
-      - "5433:5432"
+      # Localhost only: the fixed dev password must not be reachable from the network.
+      - "127.0.0.1:5433:5432"
     volumes:
       - kaai_pgdata:/var/lib/postgresql/data
     healthcheck:

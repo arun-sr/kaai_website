@@ -35,7 +35,7 @@ const url = z
   .string()
   .trim()
   .max(500)
-  .refine((v) => v === "" || /^https:\/\/[^\s"'<>]+$/.test(v) || /^\/[^\s"'<>]*$/.test(v), "Use an https:// address or a site path.")
+  .refine((v) => v === "" || /^https:\/\/[^\s"'<>]+$/.test(v) || /^\/(?![/\\])[^\s"'<>]*$/.test(v), "Use an https:// address or a site path.")
   .transform((v) => (v === "" ? null : v));
 /** Rupees in the form, integer paise in the database. */
 export const rupees = z

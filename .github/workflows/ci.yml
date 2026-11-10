@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# A push to a branch with an open PR triggers both events; keep only the newest run.
+concurrency:
+  group: ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -61,14 +66,16 @@ jobs:
       - name: Production build
         run: npm run build
 
-      - name: Dependency audit (fails on high or critical)
-        run: npm audit --omit=dev --audit-level=high
-
       # Uses the Google Chrome preinstalled on GitHub's Ubuntu runners (channel: "chrome").
       - name: End-to-end tests
         run: npx playwright test
         env:
           E2E_DATABASE_URL: postgresql://kaai:kaai_ci@localhost:5432/kaai_e2e?schema=public
+
+      # After the tests, so a new advisory doesn't hide test results; still fails the job.
+      - name: Dependency audit (fails on high or critical)
+        if: "!cancelled()"
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Keep end-to-end report
         if: failure()

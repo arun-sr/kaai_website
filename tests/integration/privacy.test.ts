@@ -154,6 +154,20 @@ describe("account deletion", () => {
     expect(await db.emailOutbox.count({ where: { status: "PENDING" } })).toBe(0);
   });
 
+  it("removes outstanding reset links and closes unpaid orders", async () => {
+    await verifiedSession("asha@example.com");
+    const user = await db.user.findUniqueOrThrow({ where: { email: "asha@example.com" } });
+    await db.verification.create({ data: { identifier: "reset-password:tok", value: user.id, expiresAt: new Date(Date.now() + 3_600_000) } });
+    const other = await db.verification.create({ data: { identifier: "reset-password:other", value: "someone-else", expiresAt: new Date(Date.now() + 3_600_000) } });
+    const { order } = await paidOrder("asha@example.com");
+    await db.order.update({ where: { id: order.id }, data: { status: "ATTEMPTED" } });
+
+    await deleteAccount(user.id);
+    expect(await db.verification.count({ where: { value: user.id } })).toBe(0);
+    expect(await db.verification.findUnique({ where: { id: other.id } })).not.toBeNull();
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("EXPIRED");
+  });
+
   it("can't sign in afterwards, and the email can register again as a new account", async () => {
     await verifiedSession("asha@example.com");
     const user = await db.user.findUniqueOrThrow({ where: { email: "asha@example.com" } });

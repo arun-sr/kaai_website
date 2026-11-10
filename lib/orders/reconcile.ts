@@ -2,6 +2,7 @@ import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import type { PaymentGateway } from "@/lib/payments/gateway";
 import { applyPayment, ensureCaptured, type ApplyOutcome } from "./fulfil";
+import { applyRefund } from "./refunds";
 
 /**
  * Reconciliation (PRD §14 "Reconciliation of uncertain payment states").
@@ -49,6 +50,47 @@ export async function reconcileOrder(orderId: string, gateway: PaymentGateway, n
 
 function score(status: string): number {
   return status === "captured" ? 3 : status === "authorized" ? 2 : status === "refunded" ? 1 : 0;
+}
+
+/** How far back paid orders are re-checked for refunds Razorpay never told us about. */
+const REFUND_CHECK_DAYS = 180;
+
+/**
+ * Daily: find refunds made at Razorpay (usually in its dashboard) whose webhook never
+ * reached us, and apply them, so a full refund still removes access. Only orders where
+ * Razorpay's refunded total is ahead of ours need the extra refund lookup.
+ */
+export async function reconcilePaidRefunds(gateway: PaymentGateway, now = new Date(), limit = 300) {
+  const orders = await db.order.findMany({
+    where: { status: { in: ["PAID", "PARTIALLY_REFUNDED", "DISPUTED"] }, gateway: { not: "none" }, totalPaise: { gt: 0 }, paidAt: { gt: new Date(now.getTime() - REFUND_CHECK_DAYS * 86_400_000) } },
+    orderBy: { paidAt: "desc" },
+    take: limit,
+    select: {
+      id: true,
+      transactions: { where: { status: { in: ["CAPTURED", "REFUNDED"] } }, orderBy: { createdAt: "asc" }, select: { gatewayPaymentId: true } },
+      refunds: { where: { kind: "CONFIRMED", status: "PROCESSED" }, select: { amountPaise: true, gatewayRefundId: true } },
+    },
+  });
+  const results = { checked: 0, applied: 0, errors: 0 };
+  for (const o of orders) {
+    for (const t of o.transactions) {
+      try {
+        results.checked++;
+        const payment = await gateway.fetchPayment(t.gatewayPaymentId);
+        const known = o.refunds.reduce((s, r) => s + r.amountPaise, 0);
+        if (payment.amountRefundedPaise <= known) continue;
+        const seen = new Set(o.refunds.map((r) => r.gatewayRefundId));
+        for (const refund of await gateway.fetchPaymentRefunds(t.gatewayPaymentId)) {
+          if (refund.status !== "processed" || seen.has(refund.id)) continue;
+          if ((await applyRefund(refund, payment, null)) === "applied") results.applied++;
+        }
+      } catch (err) {
+        console.error(`reconcile: refund check for order ${o.id} failed`, err);
+        results.errors++;
+      }
+    }
+  }
+  return results;
 }
 
 /** Cron entry point: reconcile recent orders that never completed. */

@@ -19,6 +19,7 @@ export class FakeRazorpay {
   orders = new Map<string, Json>();
   payments = new Map<string, Json>();
   refunds = new Map<string, Json>();
+  private refundsByKey = new Map<string, Json>();
   calls: string[] = [];
   /** Next POST /orders fails with this HTTP status. */
   failNextOrder: number | null = null;
@@ -72,6 +73,12 @@ export class FakeRazorpay {
       return this.json(200, { entity: "collection", count: items.length, items });
     }
 
+    m = path.match(/^\/payments\/([^/]+)\/refunds$/);
+    if (method === "GET" && m) {
+      const items = [...this.refunds.values()].filter((r) => r.payment_id === decodeURIComponent(m![1]!));
+      return this.json(200, { entity: "collection", count: items.length, items });
+    }
+
     m = path.match(/^\/payments\/([^/]+)\/capture$/);
     if (method === "POST" && m) {
       const p = this.payments.get(decodeURIComponent(m[1]!));
@@ -85,6 +92,10 @@ export class FakeRazorpay {
 
     m = path.match(/^\/payments\/([^/]+)\/refund$/);
     if (method === "POST" && m) {
+      // Like Razorpay: a repeated X-Refund-Idempotency key returns the same refund.
+      const key = new Headers(init?.headers).get("x-refund-idempotency");
+      const earlier = key ? this.refundsByKey.get(key) : undefined;
+      if (earlier) return this.json(200, earlier);
       const p = this.payments.get(decodeURIComponent(m[1]!));
       if (!p || p.status !== "captured") return this.error(400, "The payment has not been captured");
       const amount = Number(body.amount ?? p.amount);
@@ -92,6 +103,7 @@ export class FakeRazorpay {
       if (refunded > Number(p.amount)) return this.error(400, "The refund amount is greater than the refundable amount");
       const refund = { id: id("rfnd"), entity: "refund", amount, payment_id: p.id, status: this.refundStatus, notes: body.notes };
       this.refunds.set(refund.id, refund);
+      if (key) this.refundsByKey.set(key, refund);
       if (this.refundStatus === "processed") this.applyRefundToPayment(String(p.id), amount);
       return this.json(200, refund);
     }

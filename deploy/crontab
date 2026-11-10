@@ -1,4 +1,5 @@
 # Scheduled jobs (busybox crond). Times are UTC.
-*/5 * * * * curl -fsS -m 60 -X POST -H "Authorization: Bearer $CRON_SECRET" http://app:3000/api/cron/outbox > /dev/null
-*/10 * * * * curl -fsS -m 120 -X POST -H "Authorization: Bearer $CRON_SECRET" http://app:3000/api/cron/reconcile > /dev/null
-30 21 * * * curl -fsS -m 300 -X POST -H "Authorization: Bearer $CRON_SECRET" http://app:3000/api/cron/retention > /dev/null
+*/5 * * * * curl -fsS -m 60 -X POST -H @/run/cron-auth http://app:3000/api/cron/outbox > /dev/null
+*/10 * * * * curl -fsS -m 120 -X POST -H @/run/cron-auth http://app:3000/api/cron/reconcile > /dev/null
+15 21 * * * curl -fsS -m 300 -X POST -H @/run/cron-auth "http://app:3000/api/cron/reconcile?scope=refunds" > /dev/null
+30 21 * * * curl -fsS -m 300 -X POST -H @/run/cron-auth http://app:3000/api/cron/retention > /dev/null

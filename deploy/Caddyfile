@@ -22,9 +22,18 @@
 		# connection, replacing anything a client sent.
 		header_up X-Real-IP {remote_host}
 	}
+	# Access logs must not keep personal data or live links: strip query strings (emails,
+	# verification and callback tokens), password-reset tokens in the path, and credentials.
 	log {
 		output stdout
-		format console
+		format filter {
+			wrap console
+			fields {
+				request>uri regexp "(/reset-password/)[^/?]+|\?.*$" "${1}"
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+			}
+		}
 	}
 }
 

@@ -73,6 +73,7 @@ export function toGatewayRefund(e: Json): GatewayRefund {
     paymentId: String(e.payment_id),
     amountPaise: num(e.amount) ?? 0,
     status: status === "processed" || status === "failed" ? status : "pending",
+    recordId: typeof e.notes === "object" && e.notes !== null && !Array.isArray(e.notes) ? (str((e.notes as Json).refund_record) ?? null) : null,
   };
 }
 
@@ -127,6 +128,12 @@ export function razorpayGateway(config: RazorpayConfig): PaymentGateway {
       const res = await call("GET", `/orders/${encodeURIComponent(orderId)}/payments`);
       const items = Array.isArray(res.items) ? (res.items as Json[]) : [];
       return items.map(toGatewayPayment);
+    },
+
+    async fetchPaymentRefunds(paymentId) {
+      const res = await call("GET", `/payments/${encodeURIComponent(paymentId)}/refunds`);
+      const items = Array.isArray(res.items) ? (res.items as Json[]) : [];
+      return items.map(toGatewayRefund);
     },
 
     async capturePayment(paymentId, amountPaise, currency) {

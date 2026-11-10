@@ -73,12 +73,17 @@ describe("lesson access", () => {
     expect(v.progress).toBeNull();
   });
 
-  it("owners keep full access when the course is unpublished; previews close for everyone else", async () => {
+  it("owners keep full access when the course is unpublished; everyone else can't see it at all", async () => {
     const f = await fixture("UNPUBLISHED");
     const owner = await user("owner@example.com");
     await enroll(owner.id, f.course.id);
     expect((await view(f.paid.id, owner))!.access.allowed).toBe(true);
-    expect((await view(f.preview.id, null))!.access.allowed).toBe(false);
+    expect(await view(f.preview.id, null)).toBeNull();
+    expect(await view(f.paid.id, await user("stranger@example.com"))).toBeNull();
+
+    await db.course.update({ where: { id: f.course.id }, data: { status: "ARCHIVED" } });
+    expect(await view(f.paid.id, null)).toBeNull();
+    expect((await view(f.paid.id, owner))!.access.allowed).toBe(true);
   });
 
   it("a revoked owner is locked out of paid lessons", async () => {
