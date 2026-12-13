@@ -1,5 +1,7 @@
 import { db } from "@/lib/db";
 import { courseProgressPercent, reachedCompletion } from "./progress";
+import { ensureCertificate } from "./certificates";
+import { isLessonLocked } from "./sequence";
 
 /**
  * Learning progress persistence (PRD §12 "Learning progress").
@@ -10,14 +12,33 @@ import { courseProgressPercent, reachedCompletion } from "./progress";
  *    reaches 90% of the lesson's duration as stored on the server.
  */
 
-/** A published lesson the user is entitled to (active enrollment), or null. */
+/**
+ * A published lesson the user is entitled to (active enrollment) and has unlocked, or null.
+ * Locked lessons in an ordered course are refused, so progress can't be recorded on them.
+ */
 export async function ownedLesson(userId: string, lessonId: string) {
   const lesson = await db.lesson.findFirst({
     where: { id: lessonId, status: "PUBLISHED", module: { course: { enrollments: { some: { userId, status: "ACTIVE" } } } } },
-    select: { id: true, durationSec: true, videoAsset: { select: { durationSec: true } }, module: { select: { courseId: true } } },
+    select: {
+      id: true,
+      durationSec: true,
+      videoAsset: { select: { durationSec: true, status: true } },
+      module: { select: { courseId: true, course: { select: { lessonsInOrder: true } } } },
+    },
   });
   if (!lesson) return null;
-  return { id: lesson.id, courseId: lesson.module.courseId, durationSec: lesson.durationSec ?? lesson.videoAsset?.durationSec ?? null };
+  const courseId = lesson.module.courseId;
+  const lessonsInOrder = lesson.module.course.lessonsInOrder;
+  if (lessonsInOrder && (await isLessonLocked(userId, courseId, lesson.id))) return null;
+  const durationSec = lesson.durationSec ?? lesson.videoAsset?.durationSec ?? null;
+  return {
+    id: lesson.id,
+    courseId,
+    durationSec,
+    lessonsInOrder,
+    /** A ready video of known length: in ordered courses it completes by watching, not by a click. */
+    timedVideo: lesson.videoAsset?.status === "READY" && Boolean(durationSec && durationSec > 0),
+  };
 }
 
 /** Record that the student opened a lesson (for "Resume learning"). */
@@ -53,6 +74,8 @@ async function refreshCourseCompletion(userId: string, courseId: string, now: Da
       update: {},
     });
     await db.courseProgress.updateMany({ where: { userId, courseId, completedAt: null }, data: { completedAt: now } });
+    // A failed certificate must not fail saving progress; the dashboard issues it later.
+    await ensureCertificate(userId, courseId, now).catch((err) => console.error("certificate: issue failed", err));
   }
 }
 

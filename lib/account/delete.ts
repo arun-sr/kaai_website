@@ -44,6 +44,8 @@ export async function deleteAccount(userId: string, now = new Date()): Promise<D
       data: { status: "REVOKED", revokedAt: now, revokeReason: "Account deleted by the student", revokeKind: "ACCOUNT_DELETED" },
     });
     await tx.lessonProgress.deleteMany({ where: { userId: user.id } });
+    // Certificates carry the student's name and are publicly verifiable, so they go too.
+    await tx.certificate.deleteMany({ where: { userId: user.id } });
     await tx.courseProgress.deleteMany({ where: { userId: user.id } });
 
     // Stored emails: stop anything unsent, and strip addresses and content from the rest.

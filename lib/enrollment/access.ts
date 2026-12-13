@@ -6,11 +6,13 @@ export interface LessonAccessInput {
   /** The viewer's enrollment for this course, or null for visitors and non-owners. */
   enrollment: { status: EnrollmentStatus } | null;
   isAdmin?: boolean;
+  /** The course opens lessons in order and an earlier lesson isn't finished yet. */
+  lockedInOrder?: boolean;
 }
 
 export type LessonAccess =
   | { allowed: true; reason: "admin" | "owner" | "preview" }
-  | { allowed: false; reason: "lesson_unpublished" | "not_enrolled" | "revoked" };
+  | { allowed: false; reason: "lesson_unpublished" | "not_enrolled" | "revoked" | "locked" };
 
 /**
  * The single rule deciding who may watch a lesson.
@@ -20,10 +22,10 @@ export type LessonAccess =
  * - Free previews only work while the course is publicly published.
  * - Draft lessons are visible to admins only (for previewing unpublished content).
  */
-export function canAccessLesson({ course, lesson, enrollment, isAdmin = false }: LessonAccessInput): LessonAccess {
+export function canAccessLesson({ course, lesson, enrollment, isAdmin = false, lockedInOrder = false }: LessonAccessInput): LessonAccess {
   if (isAdmin) return { allowed: true, reason: "admin" };
   if (lesson.status !== "PUBLISHED") return { allowed: false, reason: "lesson_unpublished" };
-  if (enrollment?.status === "ACTIVE") return { allowed: true, reason: "owner" };
+  if (enrollment?.status === "ACTIVE") return lockedInOrder ? { allowed: false, reason: "locked" } : { allowed: true, reason: "owner" };
   if (lesson.isPreview && course.status === "PUBLISHED") return { allowed: true, reason: "preview" };
   if (enrollment?.status === "REVOKED") return { allowed: false, reason: "revoked" };
   return { allowed: false, reason: "not_enrolled" };

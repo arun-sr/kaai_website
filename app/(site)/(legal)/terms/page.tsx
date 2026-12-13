@@ -44,7 +44,11 @@ export default function TermsPage() {
       </p>
       <p>
         Prices are in Indian rupees.{" "}
-        {legalFacts.gstin ? `Taxes are shown at checkout. GSTIN: ${legalFacts.gstin}.` : <>Tax treatment (GST): <Tbc />. Any tax is shown at checkout before you pay.</>}{" "}
+        {legalFacts.gstin
+          ? `Taxes are shown at checkout. GSTIN: ${legalFacts.gstin}.`
+          : legalFacts.gstRegistered === false
+            ? "KAAI is not registered for GST, so no GST is added to course prices. The price shown is the total you pay."
+            : <>Tax treatment (GST): <Tbc />. Any tax is shown at checkout before you pay.</>}{" "}
         A price change never affects a course you have already bought.
       </p>
 
@@ -61,8 +65,8 @@ export default function TermsPage() {
 
       <h2>5. What courses include</h2>
       <p>
-        Each course page lists what is included. Live classes, one-to-one mentoring, certificates, job placement and third-party software or
-        services are only included when the course page says so. Course content is for education; results depend on your own effort.
+        Each course page lists what is included, including whether it offers a certificate of completion. Live classes, one-to-one
+        mentoring, job placement and third-party software or services are only included when the course page says so. Course content is for education; results depend on your own effort.
       </p>
 
       <h2>6. Refunds</h2>

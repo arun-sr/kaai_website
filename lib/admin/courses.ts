@@ -192,6 +192,21 @@ export async function updateCourseTerms(actorId: string, courseId: string, input
   return ok("Terms, FAQs and SEO saved.");
 }
 
+const checkbox = z.union([z.literal("on"), z.literal("true"), z.literal(""), z.undefined()]).transform((v) => v === "on" || v === "true");
+
+export const courseLearningSchema = z.object({ lessonsInOrder: checkbox, offersCertificate: checkbox });
+
+/** How students move through the course, and whether finishing it earns a certificate. */
+export async function updateCourseLearning(actorId: string, courseId: string, input: unknown): Promise<AdminResult> {
+  const parsed = courseLearningSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const before = await db.course.findUnique({ where: { id: courseId }, select: { lessonsInOrder: true, offersCertificate: true } });
+  if (!before) return fail("Course not found.");
+  await db.course.update({ where: { id: courseId }, data: parsed.data });
+  await audit({ actorId, action: "course.learning_updated", entityType: "Course", entityId: courseId, before, after: parsed.data });
+  return ok("Learning settings saved.");
+}
+
 /** Allowed status changes. Archiving retires a course without ever deleting history. */
 const TRANSITIONS: Record<CourseStatus, CourseStatus[]> = {
   DRAFT: ["PUBLISHED", "ARCHIVED"],

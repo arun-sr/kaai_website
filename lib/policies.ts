@@ -10,8 +10,8 @@ import { site } from "@/lib/site";
  * new sign-ups record the version they accepted.
  */
 
-export const POLICY_VERSION = "2026-10-26";
-export const POLICY_LAST_UPDATED = "26 October 2026";
+export const POLICY_VERSION = "2026-12-13";
+export const POLICY_LAST_UPDATED = "13 December 2026";
 
 /** Set to true once KAAI (and its adviser) have reviewed and approved the wording. */
 export const POLICIES_REVIEWED = false;
@@ -23,7 +23,9 @@ export const legalFacts = {
   registeredAddress: null as string | null,
   /** Consumer Protection (E-Commerce) Rules 2020: a named grievance officer with contact details. */
   grievanceOfficer: null as { name: string; email: string; phone: string } | null,
-  /** Whether KAAI is GST-registered (decision D4), and its GSTIN if so. */
+  /** Decision D4 (2026-12-13): not GST-registered, so no GST is charged (TAX_MODE=none). */
+  gstRegistered: false as boolean | null,
+  /** GSTIN, once registered. Set gstRegistered to true and TAX_MODE/TAX_RATE_BPS at the same time. */
   gstin: null as string | null,
   /** Notice period promised if the platform were ever discontinued. */
   discontinuationNoticeDays: null as number | null,

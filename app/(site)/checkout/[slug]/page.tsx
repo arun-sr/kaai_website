@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { CheckoutButton } from "@/components/CheckoutButton";
 import { requireUser } from "@/lib/auth/session";
 import { getPublicCourse } from "@/lib/catalog/queries";
-import { DEFAULT_ACCESS_TERMS, DEFAULT_UPDATE_POLICY, NO_CERTIFICATE, REFUND_SUMMARY } from "@/lib/course-terms";
+import { DEFAULT_ACCESS_TERMS, DEFAULT_UPDATE_POLICY, REFUND_SUMMARY, certificateText } from "@/lib/course-terms";
 import { getEnrollment } from "@/lib/enrollment/queries";
 import { formatInr } from "@/lib/money";
 import { paymentsEnabled } from "@/lib/payments/config";
@@ -79,7 +79,7 @@ export default async function CheckoutPage({ params }: { params: Params }) {
           <ul className="check-list">
             <li>{course.accessTerms ?? DEFAULT_ACCESS_TERMS}</li>
             <li>{course.updatePolicy ?? DEFAULT_UPDATE_POLICY}</li>
-            <li>{course.certificateInfo ?? NO_CERTIFICATE}</li>
+            <li>{certificateText(course)}</li>
             <li>
               <strong>Refunds:</strong> {REFUND_SUMMARY}
             </li>

@@ -13,6 +13,7 @@ import { streamApiConfigFromEnv } from "@/lib/video/bunny-api";
 import * as courses from "./courses";
 import * as curriculum from "./curriculum";
 import * as enrollments from "./enrollments";
+import { checkIntegration, type IntegrationId } from "./integrations";
 import { fail, type AdminFormState, type AdminResult } from "./result";
 
 /**
@@ -80,6 +81,15 @@ export async function updateCourseTermsAction(_: AdminFormState, form: FormData)
   if (!actor) return done(NOT_ALLOWED);
   const courseId = str(form, "courseId");
   const r = await courses.updateCourseTerms(actor, courseId, fields(form));
+  if (r.ok) refreshCourse(courseId);
+  return done(r);
+}
+
+export async function updateCourseLearningAction(_: AdminFormState, form: FormData): Promise<AdminFormState> {
+  const actor = await adminId();
+  if (!actor) return done(NOT_ALLOWED);
+  const courseId = str(form, "courseId");
+  const r = await courses.updateCourseLearning(actor, courseId, fields(form));
   if (r.ok) refreshCourse(courseId);
   return done(r);
 }
@@ -326,4 +336,16 @@ export async function revokeEnrollmentAction(_: AdminFormState, form: FormData):
   const r = await enrollments.revokeEnrollment(actor, { enrollmentId: str(form, "enrollmentId"), reason: str(form, "reason") });
   if (r.ok) revalidatePath(`/admin/students/${str(form, "userId")}`);
   return done(r);
+}
+
+const INTEGRATIONS: readonly IntegrationId[] = ["razorpay", "bunny_stream", "bunny_storage", "email"];
+
+/** Live connection check from the Integrations page. Email sends a test to the signed-in admin. */
+export async function checkIntegrationAction(_: AdminFormState, form: FormData): Promise<AdminFormState> {
+  const user = await getCurrentUser();
+  if (!user || !isAdminRole(user.role)) return done(NOT_ALLOWED);
+  const id = str(form, "service") as IntegrationId;
+  if (!INTEGRATIONS.includes(id)) return done(fail("Unknown service."));
+  const r = await checkIntegration(id, { adminEmail: user.email });
+  return done(r.ok ? { ok: true, message: r.message } : fail(r.message));
 }

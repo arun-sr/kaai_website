@@ -193,6 +193,7 @@ const detailSelect = {
   accessTerms: true,
   updatePolicy: true,
   certificateInfo: true,
+  offersCertificate: true,
   faqs: true,
   seoTitle: true,
   seoDescription: true,
@@ -240,6 +241,7 @@ export interface CourseDetail extends CourseCard {
   accessTerms: string | null;
   updatePolicy: string | null;
   certificateInfo: string | null;
+  offersCertificate: boolean;
   faqs: CourseFaq[];
   seoTitle: string | null;
   seoDescription: string | null;
@@ -283,6 +285,7 @@ function toDetail(row: CourseDetailRow): CourseDetail {
     accessTerms: row.accessTerms,
     updatePolicy: row.updatePolicy,
     certificateInfo: row.certificateInfo,
+    offersCertificate: row.offersCertificate,
     faqs: parseFaqs(row.faqs),
     seoTitle: row.seoTitle,
     seoDescription: row.seoDescription,

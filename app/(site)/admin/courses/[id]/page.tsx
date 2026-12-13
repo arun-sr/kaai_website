@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminForm } from "@/components/admin/AdminForm";
-import { Select, TextArea, TextField, rupeesValue } from "@/components/admin/Fields";
+import { Checkbox, Select, TextArea, TextField, rupeesValue } from "@/components/admin/Fields";
 import type { CourseStatus } from "@/generated/prisma/client";
 import {
   addLessonAction,
@@ -15,13 +15,14 @@ import {
   setCourseStatusAction,
   updateCourseDetailsAction,
   updateCoursePricingAction,
+  updateCourseLearningAction,
   updateCourseTermsAction,
   updateModuleAction,
 } from "@/lib/admin/actions";
 import { faqsToText, publishProblems } from "@/lib/admin/courses";
 import { requireAdmin } from "@/lib/auth/session";
 import { LEVEL_LABELS, LEVELS } from "@/lib/catalog/params";
-import { DEFAULT_ACCESS_TERMS, DEFAULT_UPDATE_POLICY } from "@/lib/course-terms";
+import { DEFAULT_ACCESS_TERMS, DEFAULT_CERTIFICATE, DEFAULT_UPDATE_POLICY } from "@/lib/course-terms";
 import { db } from "@/lib/db";
 import { formatDuration } from "@/lib/format";
 import { storageConfigFromEnv } from "@/lib/storage/bunny-storage";
@@ -163,6 +164,26 @@ export default async function AdminCoursePage({ params }: { params: Params }) {
         </AdminForm>
       </section>
 
+      <section className="card admin-section" aria-labelledby="learning-h">
+        <h2 id="learning-h" className="admin-h2">
+          Learning and certificate
+        </h2>
+        <AdminForm action={updateCourseLearningAction} submitLabel="Save settings" hidden={{ courseId: course.id }} guardUnsaved>
+          <Checkbox
+            label="Lessons unlock in order"
+            name="lessonsInOrder"
+            defaultChecked={course.lessonsInOrder}
+            hint="Students must finish each lesson before the next one opens. Video lessons complete when watched to the end (90%); lessons without video have a “Mark as complete” button. Free previews stay open."
+          />
+          <Checkbox
+            label="Certificate of completion"
+            name="offersCertificate"
+            defaultChecked={course.offersCertificate}
+            hint="When a student finishes every published lesson, they get a certificate they can print or save as PDF, with a public link anyone can use to verify it."
+          />
+        </AdminForm>
+      </section>
+
       <section className="card admin-section" aria-labelledby="terms-h">
         <h2 id="terms-h" className="admin-h2">
           Terms, FAQs and SEO
@@ -170,7 +191,7 @@ export default async function AdminCoursePage({ params }: { params: Params }) {
         <AdminForm action={updateCourseTermsAction} submitLabel="Save terms" hidden={{ courseId: course.id }} guardUnsaved>
           <TextArea label="Access terms" name="accessTerms" defaultValue={course.accessTerms ?? ""} rows={2} placeholder={DEFAULT_ACCESS_TERMS} hint="Leave empty to use the standard wording shown." />
           <TextArea label="Future updates policy" name="updatePolicy" defaultValue={course.updatePolicy ?? ""} rows={2} placeholder={DEFAULT_UPDATE_POLICY} />
-          <TextField label="Certificate (leave empty if none)" name="certificateInfo" defaultValue={course.certificateInfo ?? ""} />
+          <TextField label="Certificate wording (optional)" name="certificateInfo" defaultValue={course.certificateInfo ?? ""} placeholder={DEFAULT_CERTIFICATE} hint="Shown on the course page when the course offers a certificate. Leave empty for the standard wording." />
           <TextArea label="Course FAQs" name="faqs" defaultValue={faqsToText(faqs)} rows={6} placeholder={"Q: Do I need a GPU?\nA: No, everything runs in a browser notebook."} hint="'Q:' line then 'A:' line; blank line between FAQs." />
           <div className="admin-row">
             <TextField label="SEO title (optional)" name="seoTitle" defaultValue={course.seoTitle ?? ""} maxLength={70} />

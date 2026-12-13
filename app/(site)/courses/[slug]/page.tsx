@@ -8,7 +8,7 @@ import { getCurrentUser, isAdminRole } from "@/lib/auth/session";
 import { LEVEL_LABELS } from "@/lib/catalog/params";
 import { getCourseForAdminPreview, getPublicCourse, getRelatedCourses, type CourseDetail } from "@/lib/catalog/queries";
 import { getEnrollment } from "@/lib/enrollment/queries";
-import { DEFAULT_ACCESS_TERMS, DEFAULT_UPDATE_POLICY, NO_CERTIFICATE, REFUND_SUMMARY } from "@/lib/course-terms";
+import { DEFAULT_ACCESS_TERMS, DEFAULT_UPDATE_POLICY, REFUND_SUMMARY, certificateText } from "@/lib/course-terms";
 import { formatDuration } from "@/lib/format";
 import { paymentsEnabled } from "@/lib/payments/config";
 import { priceDisplay } from "@/lib/pricing/display";
@@ -311,7 +311,7 @@ export default async function CoursePage({ params }: { params: Params }) {
                 </div>
                 <div className="card">
                   <h3>Certificate</h3>
-                  <p>{course.certificateInfo ?? NO_CERTIFICATE}</p>
+                  <p>{certificateText(course)}</p>
                 </div>
                 <div className="card">
                   <h3>Refunds</h3>

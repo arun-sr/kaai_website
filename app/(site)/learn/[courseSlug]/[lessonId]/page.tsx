@@ -34,6 +34,7 @@ function PlaybackArea({ view }: { view: LessonView }) {
         title={view.lesson.title}
         resumeAtSec={view.progress?.positionSec ?? 0}
         trackProgress={view.isOwner}
+        completed={view.progress?.completed ?? false}
       />
     );
   }
@@ -61,7 +62,8 @@ export default async function LessonPage({ params }: { params: Params }) {
   if (!view.access.allowed && !user) redirect(loginHref(here));
   if (view.isOwner && user) await touchLesson(user.id, view.course.id, view.lesson.id);
 
-  const nextOpen = view.next?.open ? lessonHref(view.course.slug, view.next.id) : null;
+  // For owners the next lesson is either open or waiting for this one, so completing leads there.
+  const nextOpen = view.next && (view.next.open || view.isOwner) ? lessonHref(view.course.slug, view.next.id) : null;
 
   return (
     <div className="container learn-wrap">
@@ -91,6 +93,18 @@ export default async function LessonPage({ params }: { params: Params }) {
         <article className="learn-main" aria-labelledby="lesson-title">
           {view.access.allowed ? (
             <PlaybackArea view={view} />
+          ) : view.access.reason === "locked" ? (
+            <div className="player-frame placeholder locked">
+              <p>
+                <strong>🔒 This lesson unlocks when you finish the one before it.</strong>
+              </p>
+              <p>Lessons in this course open in order, so each one builds on the last.</p>
+              {view.nextRequired && (
+                <Link className="btn primary" href={lessonHref(view.course.slug, view.nextRequired.id)}>
+                  Continue with “{view.nextRequired.title}”
+                </Link>
+              )}
+            </div>
           ) : (
             <div className="player-frame placeholder locked">
               <p>
@@ -113,8 +127,15 @@ export default async function LessonPage({ params }: { params: Params }) {
             </div>
           </div>
 
-          {view.isOwner && view.progress && (
-            <CompletionToggle lessonId={view.lesson.id} completed={view.progress.completed} nextHref={nextOpen} />
+          {view.isOwner && view.progress && view.access.allowed && (
+            <CompletionToggle
+              lessonId={view.lesson.id}
+              completed={view.progress.completed}
+              nextHref={nextOpen}
+              manual={view.manualCompletion}
+              allowUndo={!view.lessonsInOrder}
+              nextLocked={Boolean(view.next && !view.next.open)}
+            />
           )}
 
           {view.lesson.description && (
@@ -165,6 +186,10 @@ export default async function LessonPage({ params }: { params: Params }) {
                 <Link className="btn outline" href={lessonHref(view.course.slug, view.next.id)} rel="next">
                   {view.next.title} →
                 </Link>
+              ) : view.isOwner ? (
+                <span className="btn outline disabled" aria-disabled="true">
+                  🔒 {view.next.title}
+                </span>
               ) : (
                 <Link className="btn outline" href={`/courses/${view.course.slug}`}>
                   Unlock the full course →

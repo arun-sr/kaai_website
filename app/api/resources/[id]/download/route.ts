@@ -1,5 +1,6 @@
 import { isAdminRole, userFromHeaders } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { isLessonLocked } from "@/lib/learning/sequence";
 import { downloadFilename, fetchStoredFile, storageConfigFromEnv } from "@/lib/storage/bunny-storage";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       storageKey: true,
       mimeType: true,
       courseId: true,
+      lessonId: true,
       lesson: { select: { status: true, module: { select: { courseId: true } } } },
     },
   });
@@ -30,6 +32,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const enrollment = await db.enrollment.findUnique({ where: { userId_courseId: { userId: user.id, courseId } }, select: { status: true } });
     // Same answer for "doesn't exist" and "not yours", so ids can't be probed.
     if (enrollment?.status !== "ACTIVE" || (resource.lesson && resource.lesson.status !== "PUBLISHED")) {
+      return Response.json({ error: "not found" }, { status: 404 });
+    }
+    // A lesson's downloads open with the lesson itself in courses taken in order.
+    if (resource.lessonId && (await isLessonLocked(user.id, courseId, resource.lessonId))) {
       return Response.json({ error: "not found" }, { status: 404 });
     }
   }

@@ -92,7 +92,7 @@ export const generalFaqs = [
   {
     question: "Do courses include live classes, mentoring or certificates?",
     answer:
-      "Self-paced courses are recorded video. Live sessions, mentoring or a certificate are only included when the course page says so.",
+      "Self-paced courses are recorded video. Most courses give you a certificate of completion when you finish every lesson; the course page says so. Live sessions and mentoring are only included when the course page says so.",
   },
   {
     question: "Can I watch on my phone?",

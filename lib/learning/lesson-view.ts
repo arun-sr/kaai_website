@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { canAccessLesson, type LessonAccess } from "@/lib/enrollment/access";
 import { signedEmbedUrl, streamConfigFromEnv, type StreamConfig } from "@/lib/video/bunny";
 import { courseProgressPercent } from "./progress";
+import { lockedLessons, nextRequiredLesson } from "./sequence";
 
 /**
  * Everything the course player needs for one lesson, decided on the server for
@@ -48,6 +49,12 @@ export interface LessonView {
   next: SidebarLesson | null;
   /** Only for owners. */
   progress: { percent: number; completed: boolean; positionSec: number } | null;
+  /** Lessons open in order: students finish each one before the next unlocks. */
+  lessonsInOrder: boolean;
+  /** For a lesson locked by the order rule: the lesson to finish first. */
+  nextRequired: { id: string; title: string } | null;
+  /** Whether the owner may mark this lesson complete by hand (video lessons in ordered courses complete by watching). */
+  manualCompletion: boolean;
   playback: Playback;
   resources: { id: string; title: string; sizeBytes: number | null; mimeType: string | null }[];
 }
@@ -66,6 +73,7 @@ export async function getLessonView(
       slug: true,
       title: true,
       status: true,
+      lessonsInOrder: true,
       modules: {
         orderBy: { sortOrder: "asc" },
         select: {
@@ -107,13 +115,18 @@ export async function getLessonView(
   if (!lesson) return null;
   if (lesson.status !== "PUBLISHED" && !isAdmin) return null;
 
-  const access = canAccessLesson({ course, lesson, enrollment, isAdmin });
-
   const allLessonIds = course.modules.flatMap((m) => m.lessons.map((l) => l.id));
   const done = isOwner
     ? await db.lessonProgress.findMany({ where: { userId: viewer!.id, lessonId: { in: allLessonIds } }, select: { lessonId: true, completedAt: true, positionSec: true } })
     : [];
   const completedIds = new Set(done.filter((d) => d.completedAt).map((d) => d.lessonId));
+
+  // The order rule applies to students who own the course; admins see everything.
+  const orderedLessons = course.modules.flatMap((m) => m.lessons.filter((l) => l.status === "PUBLISHED"));
+  const locked = isOwner && !isAdmin ? lockedLessons(orderedLessons, completedIds, course.lessonsInOrder) : new Set<string>();
+  const access = canAccessLesson({ course, lesson, enrollment, isAdmin, lockedInOrder: locked.has(lesson.id) });
+  const requiredId = locked.has(lesson.id) ? nextRequiredLesson(orderedLessons, completedIds) : null;
+  const required = requiredId ? orderedLessons.find((l) => l.id === requiredId) : undefined;
 
   const modules = course.modules
     .map((m) => ({
@@ -126,7 +139,7 @@ export async function getLessonView(
         isPreview: l.isPreview,
         isDraft: l.status !== "PUBLISHED",
         completed: completedIds.has(l.id),
-        open: canAccessLesson({ course, lesson: l, enrollment, isAdmin }).allowed,
+        open: canAccessLesson({ course, lesson: l, enrollment, isAdmin, lockedInOrder: locked.has(l.id) }).allowed,
       })),
     }))
     .filter((m) => m.lessons.length > 0);
@@ -179,9 +192,19 @@ export async function getLessonView(
     progress: isOwner
       ? { percent: courseProgressPercent(publishedIds, completedIds), completed: completedIds.has(lesson.id), positionSec: mine?.positionSec ?? 0 }
       : null,
+    lessonsInOrder: course.lessonsInOrder,
+    nextRequired: required ? { id: required.id, title: required.title } : null,
+    manualCompletion: !course.lessonsInOrder || !hasTimedVideo(lesson),
     playback,
     resources,
   };
+}
+
+/** A lesson whose video has a known length, so watching it can be measured. */
+function hasTimedVideo(lesson: { durationSec: number | null; videoAsset: { status: string; durationSec: number | null } | null }): boolean {
+  if (!lesson.videoAsset || lesson.videoAsset.status !== "READY") return false;
+  const duration = lesson.durationSec ?? lesson.videoAsset.durationSec;
+  return Boolean(duration && duration > 0);
 }
 
 /** Where "/learn/<course>" should send an owner: the last lesson they opened, or the first. */

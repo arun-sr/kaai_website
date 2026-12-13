@@ -3,11 +3,12 @@ import Link from "next/link";
 import { CourseThumb } from "@/components/CourseThumb";
 import { requireUser } from "@/lib/auth/session";
 import { getOwnedCourses, type OwnedCourse } from "@/lib/enrollment/queries";
+import { certificatesForCourses, type IssuedCertificate } from "@/lib/learning/certificates";
 import { progressForCourses, type CourseProgressSummary } from "@/lib/learning/progress-store";
 
 export const metadata: Metadata = { title: "My Learning" };
 
-function ProgressCard({ course, progress }: { course: OwnedCourse; progress: CourseProgressSummary | undefined }) {
+function ProgressCard({ course, progress, certificate }: { course: OwnedCourse; progress: CourseProgressSummary | undefined; certificate?: IssuedCertificate }) {
   const p = progress;
   const started = Boolean(p?.lastLessonId);
   const resumeHref = p?.lastLessonId ? `/learn/${course.slug}/${p.lastLessonId}` : `/learn/${course.slug}`;
@@ -29,6 +30,12 @@ function ProgressCard({ course, progress }: { course: OwnedCourse; progress: Cou
           <span className="view-link" aria-hidden="true">
             {p?.percent === 100 ? "Review course →" : started ? "Resume learning →" : "Start learning →"}
           </span>
+          {certificate && (
+            // Above the card's stretched title link, so it stays clickable on its own.
+            <Link className="btn outline small" href={`/certificates/${certificate.id}`} style={{ position: "relative", zIndex: 2 }}>
+              🎓 View certificate
+            </Link>
+          )}
         </div>
       </div>
     </article>
@@ -39,6 +46,10 @@ export default async function DashboardPage() {
   const user = await requireUser("/dashboard");
   const courses = await getOwnedCourses(user.id);
   const progress = await progressForCourses(user.id, courses.map((c) => c.id));
+  const certificates = await certificatesForCourses(
+    user.id,
+    courses.filter((c) => progress.get(c.id)?.completedAt).map((c) => c.id),
+  );
 
   // Most recently studied first; then most recently bought.
   const sorted = [...courses].sort(
@@ -88,7 +99,7 @@ export default async function DashboardPage() {
                 </h2>
                 <div className="course-grid">
                   {inProgress.map((c) => (
-                    <ProgressCard key={c.id} course={c} progress={progress.get(c.id)} />
+                    <ProgressCard key={c.id} course={c} progress={progress.get(c.id)} certificate={certificates.get(c.id)} />
                   ))}
                 </div>
               </section>
@@ -101,7 +112,7 @@ export default async function DashboardPage() {
                 </h2>
                 <div className="course-grid">
                   {completed.map((c) => (
-                    <ProgressCard key={c.id} course={c} progress={progress.get(c.id)} />
+                    <ProgressCard key={c.id} course={c} progress={progress.get(c.id)} certificate={certificates.get(c.id)} />
                   ))}
                 </div>
               </section>

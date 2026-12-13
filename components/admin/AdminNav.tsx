@@ -11,6 +11,7 @@ const ITEMS = [
   { href: "/admin/categories", label: "Categories" },
   { href: "/admin/instructors", label: "Instructors" },
   { href: "/admin/emails", label: "Emails" },
+  { href: "/admin/integrations", label: "Integrations" },
   { href: "/admin/audit", label: "Audit log" },
 ] as const;
 

@@ -26,6 +26,10 @@ const SAMPLES: { [T in TemplateName]: { label: string; payload: TemplatePayload<
     label: "Staff alert (example: dispute)",
     payload: { title: "Payment disputed: KAAI-2026-000123", lines: ["asha@example.com disputed 1499 INR.", "Respond in the Razorpay dashboard."], url: absoluteUrl("/admin/orders") },
   },
+  certificate_issued: {
+    label: "Certificate issued",
+    payload: { name: "Asha", courseTitle: "Python for AI", url: absoluteUrl("/certificates/example") },
+  },
 };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;

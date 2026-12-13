@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { audit } from "@/lib/audit";
+import { revokeCertificates } from "@/lib/learning/certificates";
 import { db } from "@/lib/db";
 import { alertAdmins } from "@/lib/email/alerts";
 import { deliverSoon, enqueueEmail } from "@/lib/email/outbox";
@@ -129,6 +130,7 @@ export async function issueRefund(input: {
 
 async function revokeForOrder(tx: Prisma.TransactionClient, orderId: string, reason: "refund" | "chargeback", actorId: string | null) {
   const items = await tx.orderItem.findMany({ where: { orderId }, select: { id: true, enrollment: true } });
+  const revoked: { userId: string; courseId: string }[] = [];
   for (const item of items) {
     const e = item.enrollment;
     if (!e || e.status !== "ACTIVE") continue;
@@ -137,7 +139,9 @@ async function revokeForOrder(tx: Prisma.TransactionClient, orderId: string, rea
       data: { status: "REVOKED", revokedAt: new Date(), revokedById: actorId, revokeReason: reason, revokeKind: reason === "refund" ? "REFUND" : "CHARGEBACK" },
     });
     await audit({ actorId, action: "enrollment.revoked", entityType: "Enrollment", entityId: e.id, before: { status: "ACTIVE" }, after: { reason, orderId } }, tx);
+    revoked.push({ userId: e.userId, courseId: e.courseId });
   }
+  for (const r of revoked) await revokeCertificates(tx, r.userId, [r.courseId], reason === "refund" ? "Course refunded" : "Payment disputed", actorId);
 }
 
 /** Apply a gateway refund (from a webhook or an immediate API response). Idempotent per refund id. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessActionForRefund, isRefundEligible } from "@/lib/enrollment/refund-policy";
+import { accessActionForRefund, isRefundEligible, refundPolicyGaps } from "@/lib/enrollment/refund-policy";
 import { courseProgressPercent, reachedCompletion } from "@/lib/learning/progress";
 import { formatOrderRef } from "@/lib/orders/ref";
 
@@ -42,11 +42,19 @@ describe("refund policy (D5 default)", () => {
     expect(() => accessActionForRefund(100, 101)).toThrow(RangeError);
   });
 
-  it("eligibility: within 7 days and under 20% watched", () => {
+  it("eligibility: within 7 days, under 20% completed, no certificate, first refund", () => {
     const paidAt = new Date("2026-10-01T00:00:00Z");
-    expect(isRefundEligible(paidAt, 10, new Date("2026-10-07T23:00:00Z"))).toBe(true);
-    expect(isRefundEligible(paidAt, 10, new Date("2026-10-08T00:00:01Z"))).toBe(false);
-    expect(isRefundEligible(paidAt, 20, new Date("2026-10-02T00:00:00Z"))).toBe(false);
+    const now = new Date("2026-10-02T00:00:00Z");
+    expect(isRefundEligible({ paidAt, watchedPercent: 10, now: new Date("2026-10-07T23:00:00Z") })).toBe(true);
+    expect(isRefundEligible({ paidAt, watchedPercent: 10, now: new Date("2026-10-08T00:00:01Z") })).toBe(false);
+    expect(isRefundEligible({ paidAt, watchedPercent: 20, now })).toBe(false);
+    expect(isRefundEligible({ paidAt, watchedPercent: 0, certificateIssued: true, now })).toBe(false);
+    expect(isRefundEligible({ paidAt, watchedPercent: 0, refundedBefore: true, now })).toBe(false);
+    expect(refundPolicyGaps({ paidAt, watchedPercent: 50, certificateIssued: true, now: new Date("2026-11-01T00:00:00Z") })).toEqual([
+      "more than 7 days since payment",
+      "50% of the course completed",
+      "a certificate has been issued",
+    ]);
   });
 });
 

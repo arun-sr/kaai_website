@@ -21,32 +21,33 @@ enum Role {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  name          String
+  id              String    @id @default(cuid())
+  name            String
   /// Always stored lower-cased; enforced in application code.
-  email         String    @unique
-  emailVerified Boolean   @default(false)
-  image         String?
-  phone         String?
-  role          Role      @default(STUDENT)
+  email           String    @unique
+  emailVerified   Boolean   @default(false)
+  image           String?
+  phone           String?
+  role            Role      @default(STUDENT)
   /// Version of the Terms and Privacy Policy accepted at sign-up, and when.
   termsVersion    String?
   termsAcceptedAt DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
   /// Soft delete for privacy requests; financial records stay intact.
-  deletedAt     DateTime?
+  deletedAt       DateTime?
 
-  sessions       Session[]
-  accounts       Account[]
-  orders         Order[]
-  enrollments    Enrollment[]       @relation("EnrollmentStudent")
-  revokedEnrollments Enrollment[]   @relation("EnrollmentRevokedBy")
-  grantedEnrollments Enrollment[]   @relation("EnrollmentGrantedBy")
-  lessonProgress LessonProgress[]
-  courseProgress CourseProgress[]
-  auditLogs      AuditLog[]
-  emails         EmailOutbox[]
+  sessions           Session[]
+  accounts           Account[]
+  orders             Order[]
+  enrollments        Enrollment[]     @relation("EnrollmentStudent")
+  revokedEnrollments Enrollment[]     @relation("EnrollmentRevokedBy")
+  grantedEnrollments Enrollment[]     @relation("EnrollmentGrantedBy")
+  lessonProgress     LessonProgress[]
+  courseProgress     CourseProgress[]
+  certificates       Certificate[]
+  auditLogs          AuditLog[]
+  emails             EmailOutbox[]
 
   @@index([role])
 }
@@ -131,57 +132,62 @@ model Category {
 }
 
 model Instructor {
-  id        String   @id @default(cuid())
-  name      String
-  bio       String?
-  photoUrl  String?
+  id          String   @id @default(cuid())
+  name        String
+  bio         String?
+  photoUrl    String?
   /// Only qualifications KAAI has verified (PRD §2.10).
   credentials String?
-  courses   Course[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  courses     Course[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 model Course {
-  id               String       @id @default(cuid())
-  slug             String       @unique
-  title            String
-  subtitle         String?
-  description      String
-  thumbnailUrl     String?
-  categoryId       String?
-  category         Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  instructorId     String?
-  instructor       Instructor?  @relation(fields: [instructorId], references: [id], onDelete: SetNull)
-  level            CourseLevel  @default(BEGINNER)
-  targetAudience   String?
-  prerequisites    String[]
-  outcomes         String[]
-  skills           String[]
+  id                String       @id @default(cuid())
+  slug              String       @unique
+  title             String
+  subtitle          String?
+  description       String
+  thumbnailUrl      String?
+  categoryId        String?
+  category          Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  instructorId      String?
+  instructor        Instructor?  @relation(fields: [instructorId], references: [id], onDelete: SetNull)
+  level             CourseLevel  @default(BEGINNER)
+  targetAudience    String?
+  prerequisites     String[]
+  outcomes          String[]
+  skills            String[]
   /// Current server-controlled price in paise. Orders snapshot it at checkout.
-  pricePaise       Int
+  pricePaise        Int
   /// Optional "was" price for a genuine discount; must be > pricePaise.
-  compareAtPaise   Int?
-  currency         String       @default("INR")
-  status           CourseStatus @default(DRAFT)
-  publishedAt      DateTime?
-  accessTerms      String?
-  updatePolicy     String?
-  /// Null means no certificate is offered (D6 default).
-  certificateInfo  String?
+  compareAtPaise    Int?
+  currency          String       @default("INR")
+  status            CourseStatus @default(DRAFT)
+  publishedAt       DateTime?
+  accessTerms       String?
+  updatePolicy      String?
+  /// Shown on the course page. Null uses the default wording when a certificate is offered.
+  certificateInfo   String?
+  /// Issue a certificate of completion when a student finishes every published lesson (D6).
+  offersCertificate Boolean      @default(true)
+  /// Students must finish each lesson before the next one opens.
+  lessonsInOrder    Boolean      @default(true)
   /// [{ question, answer }]
-  faqs             Json         @default("[]")
-  seoTitle         String?
-  seoDescription   String?
-  estimatedMinutes Int?
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  faqs              Json         @default("[]")
+  seoTitle          String?
+  seoDescription    String?
+  estimatedMinutes  Int?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
   modules        Module[]
   resources      Resource[]
   orderItems     OrderItem[]
   enrollments    Enrollment[]
   courseProgress CourseProgress[]
+  certificates   Certificate[]
 
   @@index([status, publishedAt])
   @@index([categoryId])
@@ -500,6 +506,29 @@ model CourseProgress {
   @@unique([userId, courseId])
 }
 
+/// A certificate of completion. Name and title are snapshots taken when it's issued, so later
+/// renames don't change an issued certificate. The id is the unguessable verification link.
+model Certificate {
+  id            String    @id @default(cuid())
+  /// Printed reference, e.g. KAAI-C-2026-000001.
+  serial        String    @unique
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId      String
+  course        Course    @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  recipientName String
+  courseTitle   String
+  issuedAt      DateTime  @default(now())
+  /// Set when access is removed (refund, chargeback, admin). Cleared if access is restored.
+  revokedAt     DateTime?
+  revokeReason  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([userId, courseId])
+  @@index([courseId])
+}
+
 // ───────────────────────── Operations ─────────────────────────
 
 model AuditLog {
@@ -558,5 +587,6 @@ model RateLimitBucket {
   key         String   @id
   count       Int
   windowStart DateTime
+
   @@index([windowStart])
 }

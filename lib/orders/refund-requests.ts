@@ -3,7 +3,7 @@ import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { alertAdmins } from "@/lib/email/alerts";
 import { deliverSoon, enqueueEmail } from "@/lib/email/outbox";
-import { isRefundEligible } from "@/lib/enrollment/refund-policy";
+import { refundPolicyGaps } from "@/lib/enrollment/refund-policy";
 import { progressForCourses } from "@/lib/learning/progress-store";
 
 /**
@@ -28,11 +28,22 @@ export async function refundEligibility(userId: string, orderRef: string, now = 
     select: { id: true, status: true, paidAt: true, totalPaise: true, items: { select: { courseId: true } }, refunds: { where: { kind: "REQUEST", status: "OPEN" }, select: { createdAt: true } } },
   });
   if (!order || !order.paidAt || order.totalPaise <= 0 || !["PAID", "PARTIALLY_REFUNDED"].includes(order.status)) return null;
-  const percent = await watchedPercent(userId, order.items.map((i) => i.courseId));
+  const courseIds = order.items.map((i) => i.courseId);
+  const [percent, certificates, earlierRefunds] = await Promise.all([
+    watchedPercent(userId, courseIds),
+    db.certificate.count({ where: { userId, courseId: { in: courseIds }, revokedAt: null } }),
+    // A confirmed refund on another order for the same course.
+    db.refundRecord.count({
+      where: { kind: "CONFIRMED", status: "PROCESSED", order: { userId, id: { not: order.id }, items: { some: { courseId: { in: courseIds } } } } },
+    }),
+  ]);
+  const gaps = refundPolicyGaps({ paidAt: order.paidAt, watchedPercent: percent, certificateIssued: certificates > 0, refundedBefore: earlierRefunds > 0, now });
   return {
     orderId: order.id,
     watchedPercent: percent,
-    withinPolicy: isRefundEligible(order.paidAt, percent, now),
+    withinPolicy: gaps.length === 0,
+    /** Why it's outside the standard rule, for the student and for staff. */
+    policyGaps: gaps,
     openRequestSince: order.refunds[0]?.createdAt ?? null,
   };
 }
@@ -72,8 +83,8 @@ export async function requestRefund(userId: string, orderRef: string, reasonInpu
         lines: [
           `${order.user.email} asked for a refund of ${order.totalPaise / 100} INR.`,
           eligibility.withinPolicy
-            ? `Within the standard policy (watched ${eligibility.watchedPercent}%).`
-            : `Outside the standard policy (watched ${eligibility.watchedPercent}%, paid ${order.paidAt?.toISOString().slice(0, 10)}).`,
+            ? `Within the standard policy (completed ${eligibility.watchedPercent}%).`
+            : `Outside the standard policy: ${eligibility.policyGaps.join("; ")} (paid ${order.paidAt?.toISOString().slice(0, 10)}).`,
           reason.data ? `Reason: ${reason.data}` : "No reason given.",
           "Reply within 2 working days, as the refund policy promises.",
         ],

@@ -3,6 +3,7 @@ import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { deliverSoon, enqueueEmail } from "@/lib/email/outbox";
 import { absoluteUrl } from "@/lib/site";
+import { revokeCertificates } from "@/lib/learning/certificates";
 import { fail, ok, withKnownDbErrors, type AdminResult } from "./result";
 
 /**
@@ -75,6 +76,7 @@ export async function revokeEnrollment(actorId: string, input: { enrollmentId: s
   await db.$transaction(async (tx) => {
     await tx.enrollment.update({ where: { id: e.id }, data: { status: "REVOKED", revokedAt: new Date(), revokedById: actorId, revokeReason: r.data, revokeKind: "ADMIN" } });
     await audit({ actorId, action: "enrollment.revoked", entityType: "Enrollment", entityId: e.id, before: { status: "ACTIVE", source: e.source }, after: { reason: r.data } }, tx);
+    await revokeCertificates(tx, e.userId, [e.courseId], "Access revoked by KAAI", actorId);
   });
   return ok(`Access to “${e.course.title}” revoked. The student can't buy it back; only an admin can restore it. Progress is kept.`);
 }

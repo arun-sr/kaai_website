@@ -23,7 +23,7 @@ export async function savePositionAction(lessonId: string, positionSec: number):
   return { ok: true, completed: r.completed };
 }
 
-export async function setCompletedAction(lessonId: string, completed: boolean): Promise<{ ok: boolean }> {
+export async function setCompletedAction(lessonId: string, completed: boolean): Promise<{ ok: boolean; message?: string }> {
   if (typeof lessonId !== "string" || !ID.test(lessonId) || typeof completed !== "boolean") return { ok: false };
   const user = await getCurrentUser();
   if (!user) return { ok: false };
@@ -32,6 +32,11 @@ export async function setCompletedAction(lessonId: string, completed: boolean): 
   if (!limit.allowed) return { ok: false };
   const lesson = await ownedLesson(user.id, lessonId);
   if (!lesson) return { ok: false };
+  if (lesson.lessonsInOrder) {
+    // Un-marking would re-lock every later lesson; watching is what completes a video lesson.
+    if (!completed) return { ok: false, message: "Finished lessons stay complete in this course." };
+    if (lesson.timedVideo) return { ok: false, message: "Watch the video to the end to complete this lesson." };
+  }
   await setLessonCompleted(user.id, lesson, completed);
   revalidatePath("/learn", "layout");
   revalidatePath("/dashboard");

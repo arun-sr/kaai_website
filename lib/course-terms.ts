@@ -11,6 +11,15 @@ export const DEFAULT_UPDATE_POLICY =
   "When KAAI adds or improves lessons and materials in this course, they appear in your account automatically at no extra cost. Separately sold new courses, live classes and one-to-one mentoring are not included unless stated on this page.";
 
 /** Refund summary built from the policy constants so the page and the code always agree (decision D5). */
-export const REFUND_SUMMARY = `Full refund if requested within ${REFUND_WINDOW_DAYS} days of purchase and before you have watched ${REFUND_MAX_WATCHED_PERCENT}% of the course. A refunded course is removed from your account.`;
+export const REFUND_SUMMARY = `Full refund if requested within ${REFUND_WINDOW_DAYS} days of purchase, before you complete ${REFUND_MAX_WATCHED_PERCENT}% of the course and before a certificate is issued. A refunded course is removed from your account.`;
 
 export const NO_CERTIFICATE = "This course does not include a certificate.";
+
+export const DEFAULT_CERTIFICATE =
+  "Certificate of completion from KAAI when you finish every lesson. Print it or save it as a PDF, and share its verification link with employers.";
+
+/** What a course page and the order snapshot say about certificates (decision D6: offered). */
+export function certificateText(course: { offersCertificate: boolean; certificateInfo: string | null }): string {
+  if (!course.offersCertificate) return NO_CERTIFICATE;
+  return course.certificateInfo ?? DEFAULT_CERTIFICATE;
+}

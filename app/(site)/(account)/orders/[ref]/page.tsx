@@ -140,7 +140,7 @@ export default async function OrderPage({ params }: { params: Params }) {
                 <p className="muted">
                   {refund.withinPolicy
                     ? `This order is within our refund policy (you've completed ${refund.watchedPercent}% of the course).`
-                    : "This order is outside the standard refund window, but you can still ask and we'll review it."}{" "}
+                    : `This order is outside the standard refund policy (${refund.policyGaps.join("; ")}), but you can still ask and we'll review it.`}{" "}
                   <Link href="/refund-policy">Refund policy</Link>
                 </p>
                 <RefundRequestForm orderRef={order.publicRef} />

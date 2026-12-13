@@ -1,6 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { audit } from "@/lib/audit";
-import { DEFAULT_ACCESS_TERMS, DEFAULT_UPDATE_POLICY, NO_CERTIFICATE, REFUND_SUMMARY } from "@/lib/course-terms";
+import { DEFAULT_ACCESS_TERMS, DEFAULT_UPDATE_POLICY, REFUND_SUMMARY, certificateText } from "@/lib/course-terms";
 import { db } from "@/lib/db";
 import { deliverSoon } from "@/lib/email/outbox";
 import type { PaymentGateway } from "@/lib/payments/gateway";
@@ -48,7 +48,7 @@ export async function startCheckout(input: StartCheckoutInput): Promise<Checkout
 
   const course = await db.course.findFirst({
     where: { slug: input.courseSlug, status: "PUBLISHED" },
-    select: { id: true, slug: true, title: true, pricePaise: true, currency: true, accessTerms: true, updatePolicy: true, certificateInfo: true },
+    select: { id: true, slug: true, title: true, pricePaise: true, currency: true, accessTerms: true, updatePolicy: true, certificateInfo: true, offersCertificate: true },
   });
   if (!course) return { kind: "error", code: "NOT_FOUND" };
 
@@ -97,7 +97,7 @@ export async function startCheckout(input: StartCheckoutInput): Promise<Checkout
         const termsSnapshot: Prisma.InputJsonValue = {
           accessTerms: course.accessTerms ?? DEFAULT_ACCESS_TERMS,
           updatePolicy: course.updatePolicy ?? DEFAULT_UPDATE_POLICY,
-          certificateInfo: course.certificateInfo ?? NO_CERTIFICATE,
+          certificateInfo: certificateText(course),
           refundPolicy: REFUND_SUMMARY,
           listPricePaise: course.pricePaise,
         };

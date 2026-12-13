@@ -1,7 +1,12 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { revokeEnrollment, grantComplimentary } from "@/lib/admin/enrollments";
+import { deleteAccount } from "@/lib/account/delete";
+import { certificatesForCourses, getCertificate } from "@/lib/learning/certificates";
 import { getLessonView, resumeLessonId } from "@/lib/learning/lesson-view";
+import { isLessonLocked } from "@/lib/learning/sequence";
+import { refundEligibility } from "@/lib/orders/refund-requests";
 import { ownedLesson, progressForCourses, recordPosition, setLessonCompleted, touchLesson } from "@/lib/learning/progress-store";
 import { getOrderHistory } from "@/lib/orders/history";
 import { truncateAll } from "./helpers";
@@ -17,10 +22,10 @@ async function user(email: string, role: "STUDENT" | "ADMIN" = "STUDENT"): Promi
   return { id: u.id, name: u.name, email: u.email, phone: null, role: u.role, emailVerified: true };
 }
 
-/** A published course: M1 = [preview, paid(video), draft], M2 = [paid] */
-async function fixture(status: "PUBLISHED" | "UNPUBLISHED" | "DRAFT" = "PUBLISHED") {
+/** A published course: M1 = [preview, paid(video), draft], M2 = [paid]. Lessons open in any order unless asked. */
+async function fixture(status: "PUBLISHED" | "UNPUBLISHED" | "DRAFT" = "PUBLISHED", opts: { lessonsInOrder?: boolean } = {}) {
   const video = await db.videoAsset.create({ data: { providerVideoId: GUID, status: "READY", durationSec: 600, captionsAvailable: true } });
-  const course = await db.course.create({ data: { slug: "ml", title: "ML", description: "x", pricePaise: 100_000, status } });
+  const course = await db.course.create({ data: { slug: "ml", title: "ML", description: "x", pricePaise: 100_000, status, lessonsInOrder: opts.lessonsInOrder ?? false } });
   const m1 = await db.module.create({ data: { courseId: course.id, title: "M1", sortOrder: 1 } });
   const m2 = await db.module.create({ data: { courseId: course.id, title: "M2", sortOrder: 2 } });
   const preview = await db.lesson.create({ data: { moduleId: m1.id, title: "Intro", sortOrder: 1, status: "PUBLISHED", isPreview: true, videoAssetId: video.id, durationSec: 600 } });
@@ -282,5 +287,132 @@ describe("resource downloads", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("lessons in order", () => {
+  // Order: Intro (preview, video) → Paid (video) → Last (no video). Draft is skipped.
+  async function ordered() {
+    const f = await fixture("PUBLISHED", { lessonsInOrder: true });
+    const owner = await user("owner@example.com");
+    await enroll(owner.id, f.course.id);
+    return { ...f, owner };
+  }
+
+  it("opens each lesson only after the one before it is finished", async () => {
+    const f = await ordered();
+    // Paid is locked until Intro is done; Last until Paid is done. Previews are always open.
+    let v = (await view(f.paid.id, f.owner))!;
+    expect(v.access).toEqual({ allowed: false, reason: "locked" });
+    expect(v.playback.kind).toBe("none");
+    expect(v.lesson.notes).toBeNull();
+    expect(v.resources).toEqual([]);
+    expect(v.nextRequired).toEqual({ id: f.preview.id, title: "Intro" });
+    expect(v.modules.flatMap((m) => m.lessons).map((l) => [l.title, l.open])).toEqual([["Intro", true], ["Paid", false], ["Last", false]]);
+    expect(await ownedLesson(f.owner.id, f.paid.id)).toBeNull();
+
+    // Watching Intro to 90% completes it and opens Paid.
+    await recordPosition(f.owner.id, (await ownedLesson(f.owner.id, f.preview.id))!, 545);
+    v = (await view(f.paid.id, f.owner))!;
+    expect(v.access).toEqual({ allowed: true, reason: "owner" });
+    expect(v.manualCompletion).toBe(false); // a timed video completes by watching
+    expect(await isLessonLocked(f.owner.id, f.course.id, f.last.id)).toBe(true);
+
+    await recordPosition(f.owner.id, (await ownedLesson(f.owner.id, f.paid.id))!, 600);
+    const last = (await view(f.last.id, f.owner))!;
+    expect(last.access.allowed).toBe(true);
+    expect(last.manualCompletion).toBe(true); // no video: a button completes it
+  });
+
+  it("admins and courses with free order aren't locked", async () => {
+    const f = await ordered();
+    const admin = await user("admin@example.com", "ADMIN");
+    expect((await view(f.last.id, admin))!.access.allowed).toBe(true);
+    await db.course.update({ where: { id: f.course.id }, data: { lessonsInOrder: false } });
+    expect((await view(f.last.id, f.owner))!.access.allowed).toBe(true);
+  });
+
+  it("new lessons added later don't re-lock lessons already opened past them", async () => {
+    const f = await ordered();
+    for (const l of [f.preview, f.paid]) await setLessonCompleted(f.owner.id, { id: l.id, courseId: f.course.id }, true);
+    expect(await isLessonLocked(f.owner.id, f.course.id, f.last.id)).toBe(false);
+    // Publishing the draft (between Paid and Last) makes it the next one to finish.
+    await db.lesson.update({ where: { id: f.draft.id }, data: { status: "PUBLISHED" } });
+    expect(await isLessonLocked(f.owner.id, f.course.id, f.draft.id)).toBe(false);
+    expect(await isLessonLocked(f.owner.id, f.course.id, f.last.id)).toBe(true);
+  });
+});
+
+describe("certificates", () => {
+  async function finished() {
+    const f = await fixture();
+    const owner = await user("owner@example.com");
+    await db.user.update({ where: { id: owner.id }, data: { name: "Asha Nair" } });
+    await enroll(owner.id, f.course.id);
+    for (const l of [f.preview, f.paid, f.last]) await setLessonCompleted(owner.id, { id: l.id, courseId: f.course.id }, true);
+    return { ...f, owner };
+  }
+
+  it("is issued once when every lesson is finished, with an email and a verification page", async () => {
+    const f = await finished();
+    const cert = await db.certificate.findFirstOrThrow();
+    expect(cert).toMatchObject({ userId: f.owner.id, courseId: f.course.id, recipientName: "Asha Nair", courseTitle: "ML", revokedAt: null });
+    expect(cert.serial).toMatch(/^KAAI-C-\d{4}-000001$/);
+    expect(await db.emailOutbox.count({ where: { template: "certificate_issued" } })).toBe(1);
+    expect(await getCertificate(cert.id)).toMatchObject({ recipientName: "Asha Nair", courseTitle: "ML" });
+    expect(await getCertificate("not-a-real-id")).toBeNull();
+
+    // Finishing again, or the dashboard asking, never issues a second one.
+    await setLessonCompleted(f.owner.id, { id: f.last.id, courseId: f.course.id }, true);
+    await Promise.all([1, 2, 3].map(() => certificatesForCourses(f.owner.id, [f.course.id])));
+    expect(await db.certificate.count()).toBe(1);
+  });
+
+  it("isn't issued for courses without certificates or before the last lesson", async () => {
+    const f = await fixture();
+    await db.course.update({ where: { id: f.course.id }, data: { offersCertificate: false } });
+    const owner = await user("owner@example.com");
+    await enroll(owner.id, f.course.id);
+    await setLessonCompleted(owner.id, { id: f.preview.id, courseId: f.course.id }, true);
+    expect(await db.certificate.count()).toBe(0);
+    for (const l of [f.paid, f.last]) await setLessonCompleted(owner.id, { id: l.id, courseId: f.course.id }, true);
+    expect(await db.certificate.count()).toBe(0);
+    // Turning certificates on later issues it from the dashboard.
+    await db.course.update({ where: { id: f.course.id }, data: { offersCertificate: true } });
+    expect((await certificatesForCourses(owner.id, [f.course.id])).size).toBe(1);
+  });
+
+  it("is revoked when access is revoked and comes back when access is restored", async () => {
+    const f = await finished();
+    const admin = await user("admin@example.com", "ADMIN");
+    const e = await db.enrollment.findFirstOrThrow();
+    await revokeEnrollment(admin.id, { enrollmentId: e.id, reason: "Chargeback confirmed" });
+    const cert = await db.certificate.findFirstOrThrow();
+    expect(cert.revokedAt).not.toBeNull();
+    expect((await getCertificate(cert.id))!.revokedAt).not.toBeNull();
+
+    await grantComplimentary(admin.id, { userId: f.owner.id, courseId: f.course.id, reason: "Dispute resolved" });
+    await certificatesForCourses(f.owner.id, [f.course.id]);
+    expect((await db.certificate.findFirstOrThrow()).revokedAt).toBeNull();
+  });
+
+  it("is deleted with the account", async () => {
+    const f = await finished();
+    await deleteAccount(f.owner.id);
+    expect(await db.certificate.count()).toBe(0);
+  });
+
+  it("puts a refund request outside the standard policy", async () => {
+    const f = await finished();
+    const order = await db.order.create({
+      data: {
+        publicRef: "KAAI-2026-000001", userId: f.owner.id, status: "PAID", subtotalPaise: 100_000, taxPaise: 0, totalPaise: 100_000,
+        paidAt: new Date(), expiresAt: new Date(Date.now() + 3_600_000),
+        items: { create: { courseId: f.course.id, titleSnapshot: "ML", unitPricePaise: 100_000, termsSnapshot: {} } },
+      },
+    });
+    const r = (await refundEligibility(f.owner.id, order.publicRef))!;
+    expect(r.withinPolicy).toBe(false);
+    expect(r.policyGaps).toContain("a certificate has been issued");
   });
 });

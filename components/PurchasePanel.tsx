@@ -82,7 +82,7 @@ export function PurchasePanel({ course, price, ownership, paymentsEnabled }: Pro
             <li>Lifetime access</li>
             <li>Future updates to this course</li>
             <li>Watch on phone, tablet or computer</li>
-            {course.certificateInfo && <li>Certificate: {course.certificateInfo}</li>}
+            {course.offersCertificate && <li>Certificate of completion</li>}
           </ul>
         </div>
 

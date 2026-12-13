@@ -22,6 +22,7 @@ interface Templates {
   enrollment_granted: { name: string; courseTitle: string; learnUrl: string };
   refund_request_received: { name: string; orderRef: string; withinPolicy: boolean };
   admin_alert: { title: string; lines: string[]; url: string };
+  certificate_issued: { name: string; courseTitle: string; url: string };
 }
 
 export type TemplateName = keyof Templates;
@@ -38,6 +39,7 @@ export const SENSITIVE_KEYS: Record<TemplateName, readonly string[]> = {
   enrollment_granted: [],
   refund_request_received: [],
   admin_alert: [],
+  certificate_issued: [],
 };
 
 export function escapeHtml(value: string): string {
@@ -184,6 +186,22 @@ export function renderEmail<T extends TemplateName>(template: T, payload: Templa
           "We'll reply within 2 working days. Your access is unchanged while we review it.",
           `<a href="${escapeHtml(absoluteUrl("/refund-policy"))}">Read the refund policy</a>`,
         ]),
+      };
+    }
+    case "certificate_issued": {
+      const p = payload as Templates["certificate_issued"];
+      return {
+        subject: `Your certificate for ${p.courseTitle}`,
+        text: `Hi ${p.name},\n\nCongratulations on completing “${p.courseTitle}”. Your certificate of completion is ready. You can print it, save it as a PDF, or share this link so anyone can verify it:\n${p.url}${footerText}`,
+        html: layout(
+          "Congratulations — your certificate is ready",
+          [
+            `Hi ${escapeHtml(p.name)},`,
+            `You've completed <strong>${escapeHtml(p.courseTitle)}</strong>. Your certificate of completion is ready.`,
+            "Print it or save it as a PDF, and share its link with anyone who wants to verify it.",
+          ],
+          { label: "View your certificate", url: p.url },
+        ),
       };
     }
     case "admin_alert": {
