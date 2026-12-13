@@ -4,7 +4,8 @@
 name: kaai-prod
 
 x-app-env: &app-env
-  env_file: .env.production
+  # APP_ENV_FILE is only for the local rehearsal (deploy/rehearse.ps1); production uses the default.
+  env_file: ${APP_ENV_FILE:-.env.production}
   environment:
     NODE_ENV: production
 
@@ -91,7 +92,7 @@ services:
       PGDATABASE: ${POSTGRES_DB:-kaai}
       KEEP_DAYS: "14"
     volumes:
-      - ./backups:/backups
+      - ${BACKUP_DIR:-./backups}:/backups
       - ./backup.sh:/backup.sh:ro
     # A failed run is logged and retried an hour later instead of waiting a whole day.
     entrypoint: ["sh", "-c", "while true; do if sh /backup.sh; then sleep 86400; else echo 'backup: FAILED, retrying in 1h' >&2; sleep 3600; fi; done"]

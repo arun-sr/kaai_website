@@ -143,6 +143,10 @@ describe("email transport selection", () => {
 
   it("uses the console in development and Resend when configured", () => {
     expect(transportFromEnv({ NODE_ENV: "development" }).name).toBe("log");
+    // Log-only email is for a localhost rehearsal; a real domain refuses it.
+    expect(transportFromEnv({ NODE_ENV: "production", EMAIL_TRANSPORT: "log", APP_URL: "https://localhost" }).name).toBe("log");
+    expect(() => transportFromEnv({ NODE_ENV: "production", EMAIL_TRANSPORT: "log", APP_URL: "https://www.keralaaiacademy.com" })).toThrow(/localhost/);
+    expect(() => transportFromEnv({ NODE_ENV: "production", EMAIL_TRANSPORT: "log", APP_URL: "https://localhost.evil.com" })).toThrow(/localhost/);
     expect(transportFromEnv({ RESEND_API_KEY: "re_x", EMAIL_FROM: "a@b.c" }).name).toBe("resend");
     expect(() => transportFromEnv({ RESEND_API_KEY: "re_x" })).toThrow(/EMAIL_FROM/);
   });

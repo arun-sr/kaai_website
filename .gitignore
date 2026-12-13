@@ -30,6 +30,7 @@ build/
 .env
 .env.local
 .env.production
+.env.rehearsal
 
 # Node modules (if npm is used later)
 node_modules/
