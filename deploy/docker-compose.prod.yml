@@ -55,7 +55,11 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    depends_on: [app]
+    # Start serving only once the app answers /api/health, so a deploy doesn't open with 502s.
+    # (Docker restarts the app if it crashes, but not when it's merely unhealthy, e.g. while
+    # the database is down; restarting wouldn't help then. The uptime monitor alerts on that.)
+    depends_on:
+      app: { condition: service_healthy }
 
   # Calls the scheduled jobs over the internal network.
   cron:

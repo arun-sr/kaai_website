@@ -31,7 +31,7 @@ export async function getMetrics(period: MetricsPeriod, now = new Date()) {
   const [sales, refunds, fees, enrollments, students, pending, best, recent] = await Promise.all([
     db.order.aggregate({ where: paidWhere, _sum: { totalPaise: true, taxPaise: true }, _count: true }),
     db.refundRecord.aggregate({
-      where: { kind: "CONFIRMED", status: "PROCESSED", ...(start ? { updatedAt: { gte: start, lte: now } } : {}) },
+      where: { kind: "CONFIRMED", status: "PROCESSED", ...(start ? { processedAt: { gte: start, lte: now } } : {}) },
       _sum: { amountPaise: true },
     }),
     db.paymentTransaction.aggregate({

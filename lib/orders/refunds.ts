@@ -173,7 +173,7 @@ export async function applyRefund(refund: GatewayRefund, payment: GatewayPayment
       return "applied" as const;
     }
 
-    await tx.refundRecord.update({ where: { id: record.id }, data: { status: "PROCESSED", gatewayRefundId: refund.id } });
+    await tx.refundRecord.update({ where: { id: record.id }, data: { status: "PROCESSED", gatewayRefundId: refund.id, processedAt: new Date() } });
     const processed = await tx.refundRecord.aggregate({ where: { orderId: order.id, kind: "CONFIRMED", status: "PROCESSED" }, _sum: { amountPaise: true } });
     const refundedTotal = Math.min(processed._sum.amountPaise ?? 0, order.totalPaise);
     const action = accessActionForRefund(order.totalPaise, refundedTotal);
@@ -256,7 +256,7 @@ export async function applyDispute(event: string, dispute: GatewayDispute, payme
       if (!existing) {
         await tx.refundRecord.create({
           // A chargeback without a usable amount is treated as the full order amount.
-          data: { orderId: order.id, kind: "CONFIRMED", status: "PROCESSED", amountPaise: dispute.amountPaise > 0 ? Math.min(dispute.amountPaise, order.totalPaise) : order.totalPaise, gatewayRefundId: key, reason: "Chargeback (dispute lost)" },
+          data: { orderId: order.id, kind: "CONFIRMED", status: "PROCESSED", processedAt: new Date(), amountPaise: dispute.amountPaise > 0 ? Math.min(dispute.amountPaise, order.totalPaise) : order.totalPaise, gatewayRefundId: key, reason: "Chargeback (dispute lost)" },
         });
       }
       const processed = await tx.refundRecord.aggregate({ where: { orderId: order.id, kind: "CONFIRMED", status: "PROCESSED" }, _sum: { amountPaise: true } });

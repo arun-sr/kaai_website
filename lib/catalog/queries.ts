@@ -81,7 +81,19 @@ function truncate(text: string, max: number): string {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 20)).trimEnd()}…`;
 }
 
-function filterWhere(p: CatalogParams): Prisma.CourseWhereInput {
+/**
+ * Published courses with a skill containing the search text, any case. Prisma's `has` on a
+ * text[] column is exact and case-sensitive, so "python" would miss "Python".
+ */
+async function courseIdsWithSkill(q: string): Promise<string[]> {
+  const pattern = `%${q.replace(/[!%_]/g, (c) => `!${c}`)}%`;
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Course"
+    WHERE "status" = 'PUBLISHED' AND EXISTS (SELECT 1 FROM unnest("skills") AS s WHERE s ILIKE ${pattern} ESCAPE '!')`;
+  return rows.map((r) => r.id);
+}
+
+async function filterWhere(p: CatalogParams): Promise<Prisma.CourseWhereInput> {
   const and: Prisma.CourseWhereInput[] = [PUBLISHED];
   if (p.category) and.push({ category: { slug: p.category } });
   if (p.level) and.push({ level: p.level });
@@ -92,7 +104,7 @@ function filterWhere(p: CatalogParams): Prisma.CourseWhereInput {
         { title: { contains: p.q, mode: "insensitive" } },
         { subtitle: { contains: p.q, mode: "insensitive" } },
         { description: { contains: p.q, mode: "insensitive" } },
-        { skills: { has: p.q } },
+        { id: { in: await courseIdsWithSkill(p.q) } },
         { category: { name: { contains: p.q, mode: "insensitive" } } },
       ],
     });
@@ -107,7 +119,7 @@ function relevanceScore(row: CardRow, q: string): number {
   if (row.title.toLowerCase().includes(needle)) score += 10;
   if (row.title.toLowerCase().startsWith(needle)) score += 5;
   if (row.subtitle?.toLowerCase().includes(needle)) score += 4;
-  if (row.skills.some((s) => s.toLowerCase() === needle)) score += 4;
+  if (row.skills.some((s) => s.toLowerCase().includes(needle))) score += 4;
   if (row.description.toLowerCase().includes(needle)) score += 1;
   return score;
 }
@@ -123,13 +135,15 @@ export interface CatalogPage {
 const RELEVANCE_CAP = 500;
 
 export async function listCourses(p: CatalogParams): Promise<CatalogPage> {
-  const where = filterWhere(p);
+  const where = await filterWhere(p);
   const total = await db.course.count({ where });
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(p.page, pageCount);
   const skip = (page - 1) * PAGE_SIZE;
 
-  if (p.sort === "relevance" && p.q) {
+  // Relevance is ranked in memory, so only while every match fits; past that, newest first,
+  // which keeps every page reachable instead of leaving the later ones empty.
+  if (p.sort === "relevance" && p.q && total <= RELEVANCE_CAP) {
     const q = p.q;
     const rows = await db.course.findMany({ where, select: cardSelect, take: RELEVANCE_CAP });
     rows.sort(

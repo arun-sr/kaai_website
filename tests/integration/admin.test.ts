@@ -61,6 +61,19 @@ describe("courses", () => {
     expect(await auditCount("course.created")).toBe(1);
   });
 
+  it("turns races on unique addresses and deleted records into form errors", async () => {
+    const results = await Promise.all([1, 2, 3].map((n) => courses.createCourse(admin.id, { title: `Course ${n}`, slug: "same-slug" })));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok)).toEqual(expect.arrayContaining([expect.objectContaining({ fieldErrors: { slug: "Another course already uses this address." } })]));
+
+    const cats = await Promise.all([1, 2].map(() => courses.saveCategory(admin.id, null, { name: "ML", slug: "machine-learning", sortOrder: "0" })));
+    expect(cats.filter((r) => r.ok)).toHaveLength(1);
+    expect(await courses.saveCategory(admin.id, "missing-id", { name: "ML", slug: "deep-learning", sortOrder: "0" })).toMatchObject({ ok: false, message: expect.stringMatching(/not found/) });
+    expect(await courses.deleteCategory(admin.id, "missing-id")).toMatchObject({ ok: false, message: expect.stringMatching(/not found/) });
+    expect(await courses.saveInstructor(admin.id, "missing-id", { name: "Asha", credentials: "", bio: "", photoUrl: "" })).toMatchObject({ ok: false, message: expect.stringMatching(/not found/) });
+    expect(await auditCount("course.created")).toBe(1);
+  });
+
   it("saves details, splitting lines and skills", async () => {
     const id = await makeCourse();
     expect(await courses.updateCourseDetails(admin.id, id, detailsInput())).toMatchObject({ ok: true });
@@ -313,6 +326,17 @@ describe("audited enrollments", () => {
     expect(await grantComplimentary(admin.id, { userId: s.id, courseId: id, reason: "AI@School scholarship" })).toMatchObject({ ok: false });
   });
 
+  it("refuses archived courses and handles two admins granting at once", async () => {
+    const { id, s } = await setup();
+    await db.course.update({ where: { id }, data: { status: "ARCHIVED" } });
+    expect(await grantComplimentary(admin.id, { userId: s.id, courseId: id, reason: "Scholarship" })).toMatchObject({ ok: false, fieldErrors: { courseId: expect.stringMatching(/archived/) } });
+    await db.course.update({ where: { id }, data: { status: "PUBLISHED" } });
+
+    const results = await Promise.all([1, 2].map(() => grantComplimentary(admin.id, { userId: s.id, courseId: id, reason: "Scholarship" })));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(await db.enrollment.count()).toBe(1);
+  });
+
   it("revokes with a reason, keeps progress, and can restore", async () => {
     const { id, s } = await setup();
     await grantComplimentary(admin.id, { userId: s.id, courseId: id, reason: "Support case 42" });
@@ -358,7 +382,11 @@ describe("orders, reports and metrics", () => {
   it("metrics count only paid orders and break out tax, refunds and fees", async () => {
     await order("KAAI-2026-000001", "PAID", "a@example.com", { total: 118_000, tax: 18_000, fee: 2_000 });
     const refunded = await order("KAAI-2026-000002", "REFUNDED", "b@example.com", { total: 100_000, fee: 1_000 });
-    await db.refundRecord.create({ data: { orderId: refunded.id, kind: "CONFIRMED", status: "PROCESSED", amountPaise: 100_000 } });
+    await db.refundRecord.create({ data: { orderId: refunded.id, kind: "CONFIRMED", status: "PROCESSED", amountPaise: 100_000, processedAt: new Date() } });
+    // An old refund whose record was merely touched today isn't this period's refund.
+    const old = await order("KAAI-2026-000009", "REFUNDED", "d@example.com", { total: 10_000 });
+    await db.order.update({ where: { id: old.id }, data: { createdAt: new Date("2025-01-01"), paidAt: new Date("2025-01-01") } });
+    await db.refundRecord.create({ data: { orderId: old.id, kind: "CONFIRMED", status: "PROCESSED", amountPaise: 10_000, processedAt: new Date("2025-01-02") } });
     await order("KAAI-2026-000003", "CREATED", "c@example.com", { total: 50_000 });
     const m = await getMetrics("30d");
     expect(m).toMatchObject({ successfulOrders: 2, grossPaise: 218_000, taxPaise: 18_000, refundsPaise: 100_000, gatewayFeesPaise: 3_000, netPaise: 97_000 });
@@ -375,6 +403,11 @@ describe("orders, reports and metrics", () => {
     expect(await refs("pay_ABC123")).toEqual(["KAAI-2026-000001"]);
     expect((await refs("python")).length).toBe(2);
     expect((await listOrders(parseOrderFilter({ status: "CREATED" }))).total).toBe(0);
+  });
+
+  it("drops only the invalid order filter, keeping the rest", () => {
+    expect(parseOrderFilter({ q: "asha", status: "PAID", from: "2026-13", page: "abc" })).toEqual({ q: "asha", status: "PAID", from: undefined, to: undefined, page: 1 });
+    expect(parseOrderFilter({ status: "NOPE", to: "2026-12-01", page: "3" })).toMatchObject({ status: undefined, to: "2026-12-01", page: 3 });
   });
 
   it("CSV export neutralises spreadsheet formulas", async () => {

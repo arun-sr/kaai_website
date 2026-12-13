@@ -406,10 +406,13 @@ model RefundRecord {
   amountPaise     Int
   reason          String?
   accessAction    AccessAction @default(NONE)
+  /// When the refund was confirmed processed. Metrics count refunds by this, not updatedAt.
+  processedAt     DateTime?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 
   @@index([orderId])
+  @@index([status, processedAt])
 }
 
 // ───────────────────────── Entitlements & progress ─────────────────────────

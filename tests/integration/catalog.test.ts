@@ -154,6 +154,9 @@ describe("search, filters, sorting, pagination", () => {
     expect(titles).toHaveLength(3);
     // Title matches rank first under relevance.
     expect(titles[0]).toBe("Deep Learning with PyTorch");
+    // Skills match in any case and by part of the word.
+    expect((await listCourses(parseCatalogParams({ q: "pytor" }))).items.map((c) => c.title)).toContain("Web dev");
+    expect((await listCourses(parseCatalogParams({ q: "100%" }))).items).toHaveLength(0);
   });
 
   it("filters by category, level and max price", async () => {

@@ -14,7 +14,7 @@ import {
 } from "@/lib/storage/bunny-storage";
 import { isValidVideoId } from "@/lib/video/bunny";
 import { fetchVideoInfo, type StreamApiConfig } from "@/lib/video/bunny-api";
-import { fail, invalid, ok, type AdminResult } from "./result";
+import { fail, invalid, ok, withKnownDbErrors, type AdminResult } from "./result";
 
 /**
  * Curriculum administration: Course → Modules → Lessons → Video and resources (PRD §9).
@@ -85,19 +85,29 @@ export async function moveModule(actorId: string, moduleId: string, direction: "
 }
 
 export async function deleteModule(actorId: string, moduleId: string): Promise<AdminResult> {
-  const lessons = await db.lesson.findMany({
-    where: { moduleId },
-    select: { id: true, status: true, _count: { select: { progress: true, resources: true } } },
-  });
-  if (lessons.some((l) => l.status === "PUBLISHED")) return fail("Unpublish or move the module's published lessons first.");
-  if (lessons.some((l) => l._count.progress > 0)) return fail("Students have progress in this module's lessons. Unpublish them instead of deleting.");
-  if (lessons.some((l) => l._count.resources > 0)) return fail("Remove the lessons' downloads first.");
-  await db.$transaction(async (tx) => {
-    await tx.lesson.deleteMany({ where: { moduleId } });
-    await tx.module.delete({ where: { id: moduleId } });
-    await audit({ actorId, action: "module.deleted", entityType: "Module", entityId: moduleId, after: { lessonsDeleted: lessons.length } }, tx);
-  });
-  return ok("Module deleted.");
+  // Checks and delete in one transaction; the foreign keys (onDelete: Restrict) still refuse
+  // the delete if a student records progress in the gap, which becomes a form error below.
+  return withKnownDbErrors(
+    () =>
+      db.$transaction(async (tx): Promise<AdminResult> => {
+        const lessons = await tx.lesson.findMany({
+          where: { moduleId },
+          select: { id: true, status: true, _count: { select: { progress: true, resources: true } } },
+        });
+        if (lessons.some((l) => l.status === "PUBLISHED")) return fail("Unpublish or move the module's published lessons first.");
+        if (lessons.some((l) => l._count.progress > 0)) return fail("Students have progress in this module's lessons. Unpublish them instead of deleting.");
+        if (lessons.some((l) => l._count.resources > 0)) return fail("Remove the lessons' downloads first.");
+        await tx.courseProgress.updateMany({ where: { lastLessonId: { in: lessons.map((l) => l.id) } }, data: { lastLessonId: null } });
+        await tx.lesson.deleteMany({ where: { moduleId } });
+        await tx.module.delete({ where: { id: moduleId } });
+        await audit({ actorId, action: "module.deleted", entityType: "Module", entityId: moduleId, after: { lessonsDeleted: lessons.length } }, tx);
+        return ok("Module deleted.");
+      }),
+    {
+      P2003: fail("A student just opened one of these lessons. Unpublish them instead of deleting."),
+      P2025: fail("Module not found. It may already be deleted."),
+    },
+  );
 }
 
 // ───────────── Lessons ─────────────
@@ -159,17 +169,24 @@ export async function moveLesson(actorId: string, lessonId: string, direction: "
 }
 
 export async function deleteLesson(actorId: string, lessonId: string): Promise<AdminResult> {
-  const lesson = await db.lesson.findUnique({ where: { id: lessonId }, select: { status: true, _count: { select: { progress: true, resources: true } } } });
-  if (!lesson) return fail("Lesson not found.");
-  if (lesson.status === "PUBLISHED") return fail("Unpublish the lesson before deleting it.");
-  if (lesson._count.progress > 0) return fail("Students have progress on this lesson. Keep it unpublished instead of deleting it.");
-  if (lesson._count.resources > 0) return fail("Remove the lesson's downloads first.");
-  await db.$transaction(async (tx) => {
-    await tx.courseProgress.updateMany({ where: { lastLessonId: lessonId }, data: { lastLessonId: null } });
-    await tx.lesson.delete({ where: { id: lessonId } });
-    await audit({ actorId, action: "lesson.deleted", entityType: "Lesson", entityId: lessonId }, tx);
-  });
-  return ok("Lesson deleted.");
+  return withKnownDbErrors(
+    () =>
+      db.$transaction(async (tx): Promise<AdminResult> => {
+        const lesson = await tx.lesson.findUnique({ where: { id: lessonId }, select: { status: true, _count: { select: { progress: true, resources: true } } } });
+        if (!lesson) return fail("Lesson not found.");
+        if (lesson.status === "PUBLISHED") return fail("Unpublish the lesson before deleting it.");
+        if (lesson._count.progress > 0) return fail("Students have progress on this lesson. Keep it unpublished instead of deleting it.");
+        if (lesson._count.resources > 0) return fail("Remove the lesson's downloads first.");
+        await tx.courseProgress.updateMany({ where: { lastLessonId: lessonId }, data: { lastLessonId: null } });
+        await tx.lesson.delete({ where: { id: lessonId } });
+        await audit({ actorId, action: "lesson.deleted", entityType: "Lesson", entityId: lessonId }, tx);
+        return ok("Lesson deleted.");
+      }),
+    {
+      P2003: fail("A student just opened this lesson. Keep it unpublished instead of deleting it."),
+      P2025: fail("Lesson not found. It may already be deleted."),
+    },
+  );
 }
 
 // ───────────── Video references ─────────────

@@ -23,9 +23,13 @@ export const orderFilterSchema = z.object({
 });
 export type OrderFilter = z.infer<typeof orderFilterSchema>;
 
+/** Each field is parsed on its own, so one bad value (say, a mistyped date) drops only itself. */
 export function parseOrderFilter(raw: Record<string, string | string[] | undefined>): OrderFilter {
-  const r = orderFilterSchema.safeParse(raw);
-  return r.success ? r.data : { page: 1 };
+  const field = <K extends keyof OrderFilter>(key: K): OrderFilter[K] | undefined => {
+    const r = orderFilterSchema.shape[key].safeParse(raw[key]);
+    return r.success ? (r.data as OrderFilter[K]) : undefined;
+  };
+  return { q: field("q"), status: field("status"), from: field("from"), to: field("to"), page: field("page") ?? 1 };
 }
 
 /** Dates are entered as India dates; ranges cover whole days in IST. */

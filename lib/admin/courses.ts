@@ -3,7 +3,7 @@ import type { CourseStatus, Prisma } from "@/generated/prisma/client";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { MIN_CHARGE_PAISE } from "@/lib/payments/config";
-import { fail, invalid, ok, type AdminResult } from "./result";
+import { fail, invalid, ok, withKnownDbErrors, type AdminResult } from "./result";
 
 /**
  * Course administration (PRD §9, §16). Every function takes the acting admin's id
@@ -107,11 +107,17 @@ export async function createCourse(actorId: string, input: unknown): Promise<Adm
   if (await db.course.findUnique({ where: { slug: parsed.data.slug }, select: { id: true } })) {
     return fail("Please fix the highlighted fields.", { slug: "Another course already uses this address." });
   }
-  const course = await db.course.create({
-    data: { title: parsed.data.title, slug: parsed.data.slug, description: "", pricePaise: 0, status: "DRAFT" },
-  });
-  await audit({ actorId, action: "course.created", entityType: "Course", entityId: course.id, after: { slug: course.slug, title: course.title } });
-  return ok("Course created as a draft.", { id: course.id });
+  // The check above is friendlier; the unique index still decides if two admins race.
+  return withKnownDbErrors(
+    async () => {
+      const course = await db.course.create({
+        data: { title: parsed.data.title, slug: parsed.data.slug, description: "", pricePaise: 0, status: "DRAFT" },
+      });
+      await audit({ actorId, action: "course.created", entityType: "Course", entityId: course.id, after: { slug: course.slug, title: course.title } });
+      return ok("Course created as a draft.", { id: course.id });
+    },
+    { P2002: fail("Please fix the highlighted fields.", { slug: "Another course already uses this address." }) },
+  );
 }
 
 export async function updateCourseDetails(actorId: string, courseId: string, input: unknown): Promise<AdminResult> {
@@ -146,9 +152,18 @@ export async function updateCourseDetails(actorId: string, courseId: string, inp
     skills: d.skills,
     estimatedMinutes: d.estimatedMinutes,
   } satisfies Prisma.CourseUncheckedUpdateInput;
-  await db.course.update({ where: { id: courseId }, data });
-  await audit({ actorId, action: "course.updated", entityType: "Course", entityId: courseId, after: { fields: Object.keys(data) } });
-  return ok("Course details saved.");
+  return withKnownDbErrors(
+    async () => {
+      await db.course.update({ where: { id: courseId }, data });
+      await audit({ actorId, action: "course.updated", entityType: "Course", entityId: courseId, after: { fields: Object.keys(data) } });
+      return ok("Course details saved.");
+    },
+    {
+      P2002: fail("Please fix the highlighted fields.", { slug: "Another course already uses this address." }),
+      P2003: fail("The category or instructor was just deleted. Choose another."),
+      P2025: fail("Course not found."),
+    },
+  );
 }
 
 export async function updateCoursePricing(actorId: string, courseId: string, input: unknown): Promise<AdminResult> {
@@ -254,17 +269,27 @@ export async function saveCategory(actorId: string, id: string | null, input: un
   if (!parsed.success) return invalid(parsed.error);
   const clash = await db.category.findUnique({ where: { slug: parsed.data.slug }, select: { id: true } });
   if (clash && clash.id !== id) return fail("Please fix the highlighted fields.", { slug: "Another category uses this address." });
-  const saved = id ? await db.category.update({ where: { id }, data: parsed.data }) : await db.category.create({ data: parsed.data });
-  await audit({ actorId, action: id ? "category.updated" : "category.created", entityType: "Category", entityId: saved.id, after: parsed.data });
-  return ok("Category saved.");
+  return withKnownDbErrors(
+    async () => {
+      const saved = id ? await db.category.update({ where: { id }, data: parsed.data }) : await db.category.create({ data: parsed.data });
+      await audit({ actorId, action: id ? "category.updated" : "category.created", entityType: "Category", entityId: saved.id, after: parsed.data });
+      return ok("Category saved.");
+    },
+    { P2002: fail("Please fix the highlighted fields.", { slug: "Another category uses this address." }), P2025: fail("Category not found. It may have just been deleted.") },
+  );
 }
 
 export async function deleteCategory(actorId: string, id: string): Promise<AdminResult> {
   const used = await db.course.count({ where: { categoryId: id } });
   if (used) return fail(`This category is used by ${used} course${used === 1 ? "" : "s"}. Move them first.`);
-  await db.category.delete({ where: { id } });
-  await audit({ actorId, action: "category.deleted", entityType: "Category", entityId: id });
-  return ok("Category deleted.");
+  return withKnownDbErrors(
+    async () => {
+      await db.category.delete({ where: { id } });
+      await audit({ actorId, action: "category.deleted", entityType: "Category", entityId: id });
+      return ok("Category deleted.");
+    },
+    { P2025: fail("Category not found. It may already be deleted.") },
+  );
 }
 
 export const instructorSchema = z.object({
@@ -277,7 +302,12 @@ export const instructorSchema = z.object({
 export async function saveInstructor(actorId: string, id: string | null, input: unknown): Promise<AdminResult> {
   const parsed = instructorSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const saved = id ? await db.instructor.update({ where: { id }, data: parsed.data }) : await db.instructor.create({ data: parsed.data });
-  await audit({ actorId, action: id ? "instructor.updated" : "instructor.created", entityType: "Instructor", entityId: saved.id });
-  return ok("Instructor saved. Only list qualifications KAAI has verified.");
+  return withKnownDbErrors(
+    async () => {
+      const saved = id ? await db.instructor.update({ where: { id }, data: parsed.data }) : await db.instructor.create({ data: parsed.data });
+      await audit({ actorId, action: id ? "instructor.updated" : "instructor.created", entityType: "Instructor", entityId: saved.id });
+      return ok("Instructor saved. Only list qualifications KAAI has verified.");
+    },
+    { P2025: fail("Instructor not found. They may have just been deleted.") },
+  );
 }
